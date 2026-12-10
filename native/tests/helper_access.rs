@@ -206,6 +206,7 @@ fn binding_for(store: &Value) -> (AccessEnvelope, Vec<u8>, Vec<u8>) {
             sharing: ACCESS_SHARING.to_owned(),
             op: AccessOperation::Import,
             auth: Some(auth),
+            handover: None,
         },
         source,
         leaf,
@@ -419,6 +420,7 @@ async fn export_projects_only_the_live_leaf_and_import_request() {
         sharing: ACCESS_SHARING.to_owned(),
         op: AccessOperation::Export,
         auth: None,
+        handover: None,
     };
     let invocation = HelperInvocation::Export {
         profile: ProfileId::Primary,

@@ -1,8 +1,8 @@
 use super::export_owner;
 use crate::credentials::{
     access_identity, account_hash, auth_bytes, credential_tokens, project_access, sha256_hex,
-    user_hash, AccessBinding, AccessEnvelope, AccessOperation, AccessOwnerHost, SharedProfile,
-    ACCESS_SHARING,
+    user_hash, AccessBinding, AccessEnvelope, AccessOperation, AccessOwnerHost, OwnerHandover,
+    SharedProfile, ACCESS_SHARING,
 };
 use crate::helper::{run_scope, HelperRequest, HelperScope};
 use crate::host::{profile_config, profile_path, ExecutionTarget, HostId, ProfileId};
@@ -299,6 +299,7 @@ fn valid_access(binding: &AccessBinding) -> AccessEnvelope {
         sharing: ACCESS_SHARING.to_owned(),
         op: AccessOperation::Import,
         auth: Some(auth),
+        handover: None,
     }
 }
 
@@ -360,6 +361,7 @@ async fn actual_helper_export_is_accepted_then_actual_helper_import_promotes_exa
         sharing: ACCESS_SHARING.to_owned(),
         op: AccessOperation::Import,
         auth: Some(auth),
+        handover: None,
     };
     let imported = run_scope(
         &scope(destination.path(), invocation.clone()),
@@ -517,6 +519,7 @@ async fn actual_helper_import_preserves_a_native_destination() {
         sharing: ACCESS_SHARING.to_owned(),
         op: AccessOperation::Import,
         auth: Some(auth),
+        handover: None,
     };
     let imported = run_scope(
         &scope(destination.path(), invocation.clone()),
@@ -536,4 +539,114 @@ async fn actual_helper_import_preserves_a_native_destination() {
         before
     );
     assert_ne!(leaf.len(), 0);
+}
+
+#[tokio::test]
+async fn owner_handover_demotes_the_failed_native_generation_to_the_working_leaf() {
+    let donor = TempDir::new().unwrap();
+    let destination = TempDir::new().unwrap();
+    let (binding, _, leaf) = binding_for(&native_store());
+    write_native(donor.path());
+    write_native(destination.path());
+    let destination_path = profile_path(destination.path(), ProfileId::Primary);
+    let previous_sha256 = sha256_hex(fs::read(&destination_path).unwrap());
+    let mut runtime = RealHelperRuntime {
+        home: donor.path().to_path_buf(),
+        export_ok: false,
+    };
+    let auth = export_owner(
+        &mut runtime,
+        ExecutionTarget::Remote(HostId::Vps),
+        ProfileId::Primary,
+        &binding,
+    )
+    .await
+    .unwrap();
+    let invocation = HelperInvocation::Import {
+        profile: ProfileId::Primary,
+        expected_sha256: Some(previous_sha256.clone()),
+        account_hash: binding.account_id_hash.clone(),
+    };
+    let request = AccessEnvelope {
+        binding,
+        sharing: ACCESS_SHARING.to_owned(),
+        op: AccessOperation::Import,
+        auth: Some(auth),
+        handover: Some(OwnerHandover {
+            previous_owner_host: AccessOwnerHost::Pi,
+            previous_owner_profile: SharedProfile::Primary,
+            previous_sha256,
+        }),
+    };
+    let imported = run_scope(
+        &scope(destination.path(), invocation.clone()),
+        HelperRequest::new(invocation, Some(serde_json::to_vec(&request).unwrap())).unwrap(),
+        &mut UsageRuntime,
+        &FakeClock,
+    )
+    .await
+    .unwrap();
+    assert_eq!(imported.ok, Some(true));
+    let stored = fs::read(&destination_path).unwrap();
+    assert_eq!(stored, leaf);
+    let parsed: Value = serde_json::from_slice(&stored).unwrap();
+    assert_eq!(parsed["tokens"]["refresh_token"], "");
+    assert_eq!(parsed["auth_mode"], "chatgptAuthTokens");
+    let owner =
+        crate::credentials::read_access_binding(destination.path(), ProfileId::Primary, false)
+            .expect("the destination records the new owner");
+    assert_eq!(owner.owner_host, AccessOwnerHost::Vps);
+}
+
+#[tokio::test]
+async fn owner_handover_refuses_a_stale_generation_witness() {
+    let donor = TempDir::new().unwrap();
+    let destination = TempDir::new().unwrap();
+    let (binding, _, _) = binding_for(&native_store());
+    write_native(donor.path());
+    write_native(destination.path());
+    let destination_path = profile_path(destination.path(), ProfileId::Primary);
+    let before = fs::read(&destination_path).unwrap();
+    let mut runtime = RealHelperRuntime {
+        home: donor.path().to_path_buf(),
+        export_ok: false,
+    };
+    let auth = export_owner(
+        &mut runtime,
+        ExecutionTarget::Remote(HostId::Vps),
+        ProfileId::Primary,
+        &binding,
+    )
+    .await
+    .unwrap();
+    let invocation = HelperInvocation::Import {
+        profile: ProfileId::Primary,
+        expected_sha256: None,
+        account_hash: binding.account_id_hash.clone(),
+    };
+    let request = AccessEnvelope {
+        binding,
+        sharing: ACCESS_SHARING.to_owned(),
+        op: AccessOperation::Import,
+        auth: Some(auth),
+        handover: Some(OwnerHandover {
+            previous_owner_host: AccessOwnerHost::Pi,
+            previous_owner_profile: SharedProfile::Primary,
+            previous_sha256: "0".repeat(64),
+        }),
+    };
+    let imported = run_scope(
+        &scope(destination.path(), invocation.clone()),
+        HelperRequest::new(invocation, Some(serde_json::to_vec(&request).unwrap())).unwrap(),
+        &mut UsageRuntime,
+        &FakeClock,
+    )
+    .await
+    .unwrap();
+    assert_eq!(imported.ok, Some(false));
+    assert_eq!(
+        imported.detail.as_deref(),
+        Some("owner handover precondition failed")
+    );
+    assert_eq!(fs::read(&destination_path).unwrap(), before);
 }

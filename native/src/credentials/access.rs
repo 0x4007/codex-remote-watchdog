@@ -1,9 +1,10 @@
 //! Active access-only sharing operations.
 //!
 //! A refresh-capable native store stays host-local. Export projects one live
-//! access leaf, import preserves every proven independent native chain, and
-//! adopt asks the destination daemon to acknowledge the external login before
-//! reporting success.
+//! access leaf, import preserves every proven independent native chain except an
+//! explicit controller handover with the destination generation as its CAS
+//! witness, and adopt asks the destination daemon to acknowledge the external
+//! login before reporting success.
 
 use super::inspect::{
     file_sha256_or_none, inspect_access_binding, read_config_text, read_regular_bytes,
@@ -13,7 +14,9 @@ use super::jwt::{
     access_identity, auth_bytes, classify_usage_status, external_auth_from_bytes, project_access,
     usage_payload_looks_valid, valid_access_envelope, CredentialMode,
 };
-use super::{sha256_hex, shared_profile, AccessEnvelope, AccessOperation, PromoteResult};
+use super::{
+    sha256_hex, shared_profile, AccessEnvelope, AccessOperation, AccessOwnerHost, PromoteResult,
+};
 use crate::host::{profile_config, profile_path, ProfileId};
 use crate::protocol::ValidationClass;
 use crate::rpc::ClientInfo;
@@ -279,6 +282,7 @@ pub async fn export_shared_access<R: RuntimePort>(
 
 pub async fn import_shared_access<R: RuntimePort>(
     home: &Path,
+    target: crate::host::ExecutionTarget,
     profile: ProfileId,
     expected_sha: Option<&str>,
     expected_account_hash: &str,
@@ -313,16 +317,32 @@ pub async fn import_shared_access<R: RuntimePort>(
             return Err(detail("destination identity is unknown or differs"));
         }
         if identity.mode == CredentialMode::Chatgpt {
-            // Native and managed chains are host-local ownership. The guard is
-            // deliberately independent of validity so a stale native store is
-            // preserved for its owner instead of being overwritten by a leaf.
-            return Err(detail("independent managed destination preserved"));
+            // A managed chain is only demoted by an explicit controller handover
+            // that names this destination's exact previous generation. The
+            // projected leaf has no refresh or ID token, so the working donor
+            // remains the single refresh owner after the promotion.
+            let Some(handover) = envelope.handover.as_ref() else {
+                return Err(detail("independent managed destination preserved"));
+            };
+            if handover.previous_owner_host != owner_host_of_target(target)
+                || handover.previous_owner_profile != envelope.binding.owner_profile
+                || handover.previous_sha256 != sha256_hex(current)
+                || envelope.binding.owner_host == handover.previous_owner_host
+            {
+                return Err(detail("owner handover precondition failed"));
+            }
         } else {
             let previous = inspect_access_binding(home, profile, current)
                 .ok_or_else(|| detail("external destination owner is unproven or differs"))?;
-            if previous.owner_host != envelope.binding.owner_host
-                || previous.owner_profile != envelope.binding.owner_profile
-            {
+            let same_owner = previous.owner_host == envelope.binding.owner_host
+                && previous.owner_profile == envelope.binding.owner_profile;
+            let handed_over = envelope.handover.as_ref().is_some_and(|handover| {
+                !same_owner
+                    && handover.previous_owner_host == previous.owner_host
+                    && handover.previous_owner_profile == previous.owner_profile
+                    && handover.previous_sha256 == sha256_hex(current)
+            });
+            if !same_owner && !handed_over {
                 return Err(detail("external destination owner is unproven or differs"));
             }
         }
@@ -376,6 +396,14 @@ pub async fn import_shared_access<R: RuntimePort>(
         result,
         sharing: Some(super::ACCESS_SHARING.to_owned()),
     })
+}
+
+fn owner_host_of_target(target: crate::host::ExecutionTarget) -> AccessOwnerHost {
+    match target {
+        crate::host::ExecutionTarget::Remote(crate::host::HostId::Vps) => AccessOwnerHost::Vps,
+        crate::host::ExecutionTarget::Remote(crate::host::HostId::Mac) => AccessOwnerHost::Mac,
+        crate::host::ExecutionTarget::LocalPi => AccessOwnerHost::Pi,
+    }
 }
 
 pub async fn adopt_shared_access<R: RuntimePort>(

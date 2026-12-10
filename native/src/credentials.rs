@@ -169,6 +169,7 @@ impl fmt::Debug for AccessEnvelope {
             .field("sharing", &self.sharing)
             .field("op", &self.op)
             .field("auth", &self.auth)
+            .field("handover", &self.handover)
             .finish()
     }
 }
@@ -198,6 +199,8 @@ pub struct AccessEnvelope {
     pub op: AccessOperation,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth: Option<ExternalAuth>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handover: Option<OwnerHandover>,
 }
 
 impl AccessEnvelope {
@@ -205,8 +208,39 @@ impl AccessEnvelope {
         self.sharing == ACCESS_SHARING
             && self.op == expected
             && self.binding.has_valid_shape()
+            && (expected == AccessOperation::Import || self.handover.is_none())
+            && self
+                .handover
+                .as_ref()
+                .is_none_or(OwnerHandover::has_valid_shape)
             && (!matches!(expected, AccessOperation::Import | AccessOperation::Adopt)
                 || self.auth.as_ref().is_some_and(ExternalAuth::has_safe_shape))
+    }
+}
+
+/// A one-way owner replacement authorized by the controller's observed
+/// destination generation. The previous generation hash is the CAS witness.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnerHandover {
+    pub previous_owner_host: AccessOwnerHost,
+    pub previous_owner_profile: SharedProfile,
+    pub previous_sha256: String,
+}
+
+impl OwnerHandover {
+    pub fn has_valid_shape(&self) -> bool {
+        is_lower_hex(&self.previous_sha256, 64)
+    }
+}
+
+impl fmt::Debug for OwnerHandover {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OwnerHandover")
+            .field("previous_owner_host", &self.previous_owner_host)
+            .field("previous_owner_profile", &self.previous_owner_profile)
+            .field("previous_sha256", &self.previous_sha256)
+            .finish()
     }
 }
 

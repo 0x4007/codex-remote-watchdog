@@ -131,6 +131,7 @@ async fn confined(remove_read: bool) {
         op: AccessOperation::GatewayPoolRepair,
         binding,
         auth: None,
+        handover: None,
     };
     let target = ExecutionTarget::Remote(HostId::Mac);
     let production = worker_grant(

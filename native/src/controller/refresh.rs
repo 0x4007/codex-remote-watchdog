@@ -162,9 +162,6 @@ where
     );
     let mut failure_detail = facts.detail.clone();
     if success && matches!(facts.result.as_deref(), Some("rotated" | "fresh")) {
-        if !pick.expired_access {
-            return Ok(Vec::new());
-        }
         let inspection = inspect_target(runtime, pick.target).await;
         if let Some(next) = inspection.as_ref().and_then(|profiles| {
             profiles
@@ -207,6 +204,9 @@ where
                     return Ok(Vec::new());
                 }
             }
+        }
+        if !pick.expired_access {
+            return Ok(Vec::new());
         }
         failure_detail =
             Some("refreshed local generation or access validity was not proven".to_owned());
