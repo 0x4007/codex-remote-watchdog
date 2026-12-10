@@ -1,5 +1,6 @@
 //! Fixed profile-socket connection, usage identity and local environment reads.
 
+use crate::credentials::AccessOwnerHost;
 use crate::host::{
     host_config, profile_config_home, profile_socket, HostId, ProfileId, ReleasePin,
 };
@@ -586,16 +587,26 @@ pub(super) fn usage_candidate_from_import(
     }
     if let Some(current) = current.as_deref() {
         let identity = access_identity(current).ok_or(RuntimeError::Denied)?;
-        if identity.mode != CredentialMode::ChatgptAuthTokens
-            || account_hash(&identity.account) != envelope.binding.account_id_hash
+        if account_hash(&identity.account) != envelope.binding.account_id_hash
             || user_hash(&identity.user) != envelope.binding.user_id_hash
         {
             return Err(RuntimeError::Denied);
         }
-        let owner =
-            inspect_access_binding(grant.home(), profile, current).ok_or(RuntimeError::Denied)?;
-        if owner.owner_host != envelope.binding.owner_host
-            || owner.owner_profile != envelope.binding.owner_profile
+        if identity.mode == CredentialMode::ChatgptAuthTokens {
+            let owner = inspect_access_binding(grant.home(), profile, current)
+                .ok_or(RuntimeError::Denied)?;
+            if owner.owner_host != envelope.binding.owner_host
+                || owner.owner_profile != envelope.binding.owner_profile
+            {
+                return Err(RuntimeError::Denied);
+            }
+        } else if identity.mode != CredentialMode::Chatgpt
+            || !envelope.handover.as_ref().is_some_and(|handover| {
+                handover.previous_owner_host == owner_host_for_target(grant.target())
+                    && handover.previous_owner_profile == envelope.binding.owner_profile
+                    && handover.previous_sha256 == sha256_hex(current)
+                    && envelope.binding.owner_host != handover.previous_owner_host
+            })
         {
             return Err(RuntimeError::Denied);
         }
@@ -607,6 +618,14 @@ pub(super) fn usage_candidate_from_import(
         return Err(RuntimeError::InvalidRequest);
     }
     Ok((identity.access, identity.account))
+}
+
+fn owner_host_for_target(target: crate::host::ExecutionTarget) -> AccessOwnerHost {
+    match target {
+        crate::host::ExecutionTarget::Remote(crate::host::HostId::Vps) => AccessOwnerHost::Vps,
+        crate::host::ExecutionTarget::Remote(crate::host::HostId::Mac) => AccessOwnerHost::Mac,
+        crate::host::ExecutionTarget::LocalPi => AccessOwnerHost::Pi,
+    }
 }
 
 pub(super) fn read_gateway_admin_token(host: HostId) -> Option<String> {

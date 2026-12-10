@@ -14,7 +14,8 @@ use tokio::net::{TcpListener, UnixListener};
 use tokio_tungstenite::tungstenite::Message;
 use watchdog_native::credentials::{
     account_hash, auth_bytes, project_access, sha256_hex, user_hash, write_access_binding,
-    AccessBinding, AccessEnvelope, AccessOperation, AccessOwnerHost, SharedProfile, ACCESS_SHARING,
+    AccessBinding, AccessEnvelope, AccessOperation, AccessOwnerHost, OwnerHandover, SharedProfile,
+    ACCESS_SHARING,
 };
 use watchdog_native::helper::{run_scope, HelperRequest, HelperScope};
 use watchdog_native::host::{
@@ -47,6 +48,13 @@ fn target() -> ExecutionTarget {
     } else {
         HostId::Vps
     })
+}
+fn owner_host() -> AccessOwnerHost {
+    match target() {
+        ExecutionTarget::Remote(HostId::Vps) => AccessOwnerHost::Vps,
+        ExecutionTarget::Remote(HostId::Mac) => AccessOwnerHost::Mac,
+        ExecutionTarget::LocalPi => AccessOwnerHost::Pi,
+    }
 }
 fn envelope(adopt: bool) -> (AccessEnvelope, Vec<u8>) {
     let claims = json!({"exp":(NOW+86_400_000)/1000,"https://api.openai.com/auth":{"chatgpt_account_id":"fabricated-account","chatgpt_user_id":"fabricated-user"}});
@@ -356,7 +364,7 @@ async fn confined(adopt: bool, removal: &str) {
     let state = state_root(&home);
     fs::create_dir_all(&state).unwrap();
     let selected_profile = ProfileId::Primary;
-    let positive = removal == "none" || removal == "primary";
+    let positive = removal == "none" || removal == "primary" || removal == "handover";
     let http_failure = removal.starts_with("http-");
     let profile_home = profile_config_home(&home, selected_profile);
     fs::create_dir_all(&profile_home).unwrap();
@@ -439,6 +447,24 @@ async fn confined(adopt: bool, removal: &str) {
             write_access_binding(&home, selected_profile, &envelope.binding, false).unwrap();
         }
     }
+    if removal == "handover" {
+        let bytes = serde_json::to_vec(&json!({"auth_mode":"chatgpt","tokens":{"access_token":envelope.auth.as_ref().unwrap().tokens.access_token,"account_id":"fabricated-account","refresh_token":"NATIVE-OWNER-TO-DEMOTE"}})).unwrap();
+        envelope.binding.owner_host = AccessOwnerHost::Pi;
+        fs::write(&auth, &bytes).unwrap();
+        fs::set_permissions(&auth, fs::Permissions::from_mode(0o600)).unwrap();
+        let previous_sha256 = sha256_hex(&bytes);
+        if let HelperInvocation::Import {
+            expected_sha256, ..
+        } = &mut invocation
+        {
+            *expected_sha256 = Some(previous_sha256.clone());
+        }
+        envelope.handover = Some(OwnerHandover {
+            previous_owner_host: owner_host(),
+            previous_owner_profile: SharedProfile::Primary,
+            previous_sha256,
+        });
+    }
     let before_auth = fs::read(&auth).ok();
     let accepts = Arc::new(AtomicUsize::new(0));
     let calls = Arc::new(Mutex::new(Vec::new()));
@@ -512,7 +538,7 @@ async fn confined(adopt: bool, removal: &str) {
                 }
             }
             let text = String::from_utf8(bytes).unwrap();
-            assert!(!candidate_path.exists());
+            assert!(!candidate_path.exists() || response_mode == "handover");
             assert!(text.starts_with("GET /usage HTTP/1.1\r\n"));
             assert!(text
                 .to_ascii_lowercase()
@@ -679,6 +705,11 @@ async fn m04_confined_primary_adoption_and_unrelated_denial() {
 #[tokio::test]
 async fn m04_confined_missing_store_import_uses_candidate_identity() {
     confined(false, "none").await;
+}
+
+#[tokio::test]
+async fn m04_confined_managed_owner_handover_uses_candidate_identity() {
+    confined(false, "handover").await;
 }
 
 #[tokio::test]
