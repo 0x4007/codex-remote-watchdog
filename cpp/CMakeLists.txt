@@ -43,4 +43,6 @@ if(WATCHDOG_BUILD_TESTS)
     $<TARGET_FILE:run-controller> $<TARGET_FILE:run-helper>
     $<TARGET_FILE:watchdog-native-ops> $<TARGET_FILE:watchdog-platform-canary>)
   set_tests_properties(phase0.smoke PROPERTIES TIMEOUT 15)
+
+  add_subdirectory(parity/skeleton)
 endif()

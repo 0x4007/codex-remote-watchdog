@@ -10,7 +10,7 @@ record will name the tested implementation commit.
 - [x] Create the Ninja project, four ARM64 presets, nine archives and four unresolved programs.
 - [x] Vendor doctest and exercise all four programs.
 - [x] Implement dynamic account discovery, markers and account fixtures.
-- [ ] Implement bounded JSON parity comparison and exercise a real mismatch.
+- [x] Implement bounded JSON parity comparison and exercise a real mismatch.
 - [x] Define and validate both ARM64 CI jobs.
 - [ ] Record the final Linux build, tests, local stage and tracked path checks.
 
@@ -48,6 +48,15 @@ state roots in the build directory.
 | Silence marker on `pavlovcik` | The profile is returned with `silent=true`. With no marker the same ID has `silent=false`. |
 | Malformed or inaccessible marker | Unknown retirement withholds the affected profile. Unknown silence keeps the profile silent. |
 | Supplied roots | A missing state root stays absent. A missing home or symlinked root gets a diagnostic. Ancestors supplied by the caller are trusted. |
+
+## Parity controls
+
+The direct `/bin/cat` comparison returned 0. The fixture helper changed
+`"ready"` to `"busy"` and the harness returned exactly 1. Its first
+difference was `$.results[0].status`, with both values in the diagnostic.
+The integrated suite passed all 15 CTest entries, including 13 parity cases
+for normalization, numeric precision, missing fields, both streams,
+truncation refusal, child status and deadlines.
 
 ## Needed from the foundation phase
 

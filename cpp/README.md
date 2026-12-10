@@ -56,3 +56,24 @@ Retirement takes precedence. Missing marker directories require no setup.
 An unreadable or malformed marker produces a diagnostic. Unknown retirement
 withholds the affected profile, and unknown silence sets `silent=true`.
 The test fixture marks `pavlovcik` silent using the same per-account marker.
+
+## Fixture parity
+
+The test build includes `watchdog-parity`. Give it two offline fixture
+adapters and one synthetic input. Each adapter receives the fixture path as a
+single argument and writes one JSON value to stdout. For example, this
+compares two copies of the checked-in fixture from the repository root.
+
+```sh
+cpp/build/linux-arm64-debug/parity/skeleton/watchdog-parity \
+  --fixture cpp/parity/skeleton/fixture.json \
+  --rust-command /bin/cat --cpp-command /bin/cat
+```
+
+The harness compares object keys in sorted order and preserves array order,
+JSON types and numeric precision. It removes only `timestamp`, `elapsed_ms`,
+`pid`, `run_id` and `hostname` at any nesting level. Both adapters must exit
+successfully. Exit 0 means the normalized outputs match. Exit 1 prints the
+first differing JSON path and both fixture values. Exit 2 reports a command
+or input error. Each command has a five-second deadline and a 1 MiB limit
+on each output stream. The harness accepts up to 128 levels of JSON nesting.

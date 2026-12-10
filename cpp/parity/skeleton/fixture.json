@@ -1,0 +1,17 @@
+{
+  "timestamp": 17,
+  "results": [
+    {
+      "status": "ready",
+      "detail": null,
+      "count": 18446744073709551617,
+      "label": "team \ud83d\udc4b",
+      "timestamp_ms": 26,
+      "pid": 97,
+      "run_id": "example"
+    }
+  ],
+  "hostname": "fixture-a",
+  "limits": [1e999999999, -1e-999999999, 1e10000000000],
+  "elapsed_ms": 10
+}
