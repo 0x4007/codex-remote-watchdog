@@ -17,6 +17,7 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr std::string_view profile_prefix = ".codex-";
+constexpr std::size_t max_profile_id_length = 32;
 
 bool is_lower_alphanumeric(char character) {
     return (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9');
@@ -47,9 +48,18 @@ private:
 enum class FileState { absent, present, unknown };
 
 fs::path without_trailing_separator(fs::path path) {
-    // A trailing separator can cause openat to follow the final component before O_NOFOLLOW.
-    while (!path.has_filename() && path.has_relative_path()) {
-        path = path.parent_path();
+    // A trailing separator or dot component can make openat follow the final
+    // symlink before O_NOFOLLOW applies, so strip both from the supplied root.
+    while (path.has_relative_path()) {
+        if (!path.has_filename()) {
+            path = path.parent_path();
+            continue;
+        }
+        if (path.filename() == "." && path.has_parent_path() && path.parent_path() != path) {
+            path = path.parent_path();
+            continue;
+        }
+        break;
     }
     return path;
 }
@@ -193,11 +203,13 @@ Candidates find_candidates(const fs::path& home, const DirectoryFd& retired_fd,
 }  // namespace
 
 std::optional<ProfileId> ProfileId::parse(std::string_view value) {
-    if (value.empty() || !is_lower_alphanumeric(value.front())) {
+    if (value.empty() || value.size() > max_profile_id_length ||
+        !is_lower_alphanumeric(value.front())) {
         return std::nullopt;
     }
     if (!std::ranges::all_of(value.substr(1), [](char character) {
-            return is_lower_alphanumeric(character) || character == '-' || character == '_';
+            return is_lower_alphanumeric(character) || character == '-' || character == '_' ||
+                character == '.';
         })) {
         return std::nullopt;
     }

@@ -35,7 +35,7 @@ change or a fleet-wide release.
 | `.codex-ubiquity` | `ubiquity` |
 | `.codex-team` | `team` |
 
-IDs match `[a-z0-9][a-z0-9_-]*`. Roots and account and marker directories
+IDs match `[a-z0-9][a-z0-9._-]{0,31}`. Roots and account and marker directories
 must be owned by the effective user, with group and other write bits clear.
 The caller supplies trusted root ancestry. Discovery checks directory and file
 metadata without following account or marker symlinks or opening auth files.

@@ -136,10 +136,14 @@ TEST_CASE("profile IDs must be single safe path components") {
     CHECK(ProfileId::parse("a").has_value());
     CHECK(ProfileId::parse("7").has_value());
     CHECK(ProfileId::parse("team-2_prod").has_value());
+    CHECK(ProfileId::parse("team.eu").has_value());
+    CHECK(ProfileId::parse(std::string(32, 'a')).has_value());
+    const std::string too_long(33, 'b');
 
     const std::string_view invalid[] = {
         "", ".", "..", "../team", "team/other", R"(team\other)", "/team", R"(C:\team)",
-        "UPPER", "with space", "a.b", "_leading", "-leading", std::string_view("team\0escape", 11),
+        "UPPER", "with space", "_leading", "-leading", std::string_view("team\0escape", 11),
+        too_long,
     };
     for (const auto value : invalid) {
         CHECK_FALSE(ProfileId::parse(value).has_value());
@@ -161,6 +165,24 @@ TEST_CASE("profile IDs must be single safe path components") {
     check_diagnostic(result.diagnostics[1], DiagnosticKind::invalid_id, fixture.home / ".codex-..");
     check_diagnostic(result.diagnostics[2], DiagnosticKind::invalid_id, fixture.home / ".codex-Bad");
     check_diagnostic(result.diagnostics[3], DiagnosticKind::invalid_id, fixture.home / R"(.codex-back\slash)");
+}
+
+TEST_CASE("dotted and maximum-length IDs require no recompilation") {
+    const Fixture fixture;
+    const std::string maximum(32, 'a');
+    fixture.account(".codex");
+    fixture.account(".codex-team.eu");
+    fixture.account(".codex-" + maximum);
+    fixture.account(".codex-" + std::string(33, 'b'));
+
+    const auto result = AccountRegistry::discover(fixture.home, fixture.state);
+    REQUIRE(result.profiles.size() == 3);
+    check_profile(result.profiles[0], maximum, fixture.home / (".codex-" + maximum));
+    check_profile(result.profiles[1], "primary", fixture.home / ".codex");
+    check_profile(result.profiles[2], "team.eu", fixture.home / ".codex-team.eu");
+    REQUIRE(result.diagnostics.size() == 1);
+    check_diagnostic(result.diagnostics[0], DiagnosticKind::invalid_id,
+                     fixture.home / (".codex-" + std::string(33, 'b')));
 }
 
 TEST_CASE("malformed profiles and symlinked auth cannot hide a valid profile") {
@@ -355,6 +377,16 @@ TEST_CASE("supplied roots refuse symlinks even with a trailing separator") {
     CHECK(unsafe_state.profiles.empty());
     REQUIRE(unsafe_state.diagnostics.size() == 1);
     check_diagnostic(unsafe_state.diagnostics[0], DiagnosticKind::invalid_directory, state_link / "");
+
+    const auto unsafe_home_dot = AccountRegistry::discover(home_link / ".", fixture.state);
+    CHECK(unsafe_home_dot.profiles.empty());
+    REQUIRE(unsafe_home_dot.diagnostics.size() == 1);
+    check_diagnostic(unsafe_home_dot.diagnostics[0], DiagnosticKind::invalid_directory, home_link / ".");
+
+    const auto unsafe_state_dot = AccountRegistry::discover(fixture.home, state_link / ".");
+    CHECK(unsafe_state_dot.profiles.empty());
+    REQUIRE(unsafe_state_dot.diagnostics.size() == 1);
+    check_diagnostic(unsafe_state_dot.diagnostics[0], DiagnosticKind::invalid_directory, state_link / ".");
 }
 
 TEST_CASE("callers can supply roots reached through a symlink in trusted ancestry") {

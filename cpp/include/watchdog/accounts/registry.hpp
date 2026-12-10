@@ -12,7 +12,7 @@ namespace watchdog::accounts {
 
 class ProfileId {
 public:
-    // IDs match [a-z0-9][a-z0-9_-]*.
+    // IDs match [a-z0-9][a-z0-9._-]{0,31}.
     [[nodiscard]] static std::optional<ProfileId> parse(std::string_view value);
 
     ProfileId(const ProfileId&) = default;
