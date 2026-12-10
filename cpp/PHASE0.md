@@ -11,7 +11,7 @@ record will name the tested implementation commit.
 - [ ] Vendor doctest and exercise all four programs.
 - [ ] Implement dynamic account discovery, markers and account fixtures.
 - [ ] Implement bounded JSON parity comparison and exercise a real mismatch.
-- [ ] Define and validate both ARM64 CI jobs.
+- [x] Define and validate both ARM64 CI jobs.
 - [ ] Record the final Linux build, tests, local stage and tracked path checks.
 
 ## Build checkpoint
@@ -21,6 +21,11 @@ On Linux AArch64, `cmake -S cpp --preset linux-arm64-debug` and
 libraries and four executables. Each program returned 78 with no arguments,
 0 for `--version` alone and 78 for `--version extra`. The compiler selected
 by the runner was GNU C++ 15.2.0.
+
+The workflow parsed locally with PyYAML. Its three triggers select builds on
+`ubuntu-24.04-arm` and `macos-15`. Each job checks the machine architecture,
+uses the pinned checkout action with read-only contents permission, and runs
+its matching Debug preset with CTest.
 
 ## Needed from the foundation phase
 
