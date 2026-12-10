@@ -9,7 +9,7 @@ record will name the tested implementation commit.
 - [x] Read the native foundation, release decisions, architecture and operations contracts.
 - [x] Create the Ninja project, four ARM64 presets, nine archives and four unresolved programs.
 - [x] Vendor doctest and exercise all four programs.
-- [ ] Implement dynamic account discovery, markers and account fixtures.
+- [x] Implement dynamic account discovery, markers and account fixtures.
 - [ ] Implement bounded JSON parity comparison and exercise a real mismatch.
 - [x] Define and validate both ARM64 CI jobs.
 - [ ] Record the final Linux build, tests, local stage and tracked path checks.
@@ -30,6 +30,24 @@ The workflow parsed locally with PyYAML. Its three triggers select builds on
 `ubuntu-24.04-arm` and `macos-15`. Each job checks the machine architecture,
 uses the pinned checkout action with read-only contents permission, and runs
 its matching Debug preset with CTest.
+
+## Account matrix
+
+`accounts.registry` passed on Linux ARM64. All cases use generated homes and
+state roots in the build directory.
+
+| Fixture | Observed result |
+| --- | --- |
+| `.codex`, `.codex-pavlovcik`, `.codex-ubiquity` | Three profiles in ID order with the expected auth, config and native socket paths. |
+| Add `.codex-team/auth.json` between two calls | The same running test binary discovers `team` on the second call. |
+| Invalid ID, traversal, separator or nested profile | Invalid IDs are refused, matching malformed directories produce typed diagnostics, and scanning stays at direct children. |
+| Missing auth, symlinked auth or directory, wrong file type | Missing auth is ignored. Malformed entries get diagnostics and the valid sibling is returned. |
+| Group/other-writable or unreadable directory | Diagnostic identifies the failing entry. The valid primary survives. |
+| Both spellings of primary, in either creation order | `.codex` wins. The `.codex-primary` duplicate is diagnosed. The alias alone is accepted. |
+| Retired marker on `team`, including simultaneous silence | `team` is omitted. A snapshot verifies the names, file bytes, modes and mtimes under both roots. |
+| Silence marker on `pavlovcik` | The profile is returned with `silent=true`. With no marker the same ID has `silent=false`. |
+| Malformed or inaccessible marker | Unknown retirement withholds the affected profile. Unknown silence keeps the profile silent. |
+| Supplied roots | A missing state root stays absent. A missing home or symlinked root gets a diagnostic. Ancestors supplied by the caller are trusted. |
 
 ## Needed from the foundation phase
 
