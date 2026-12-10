@@ -8,7 +8,7 @@ record will name the tested implementation commit.
 
 - [x] Read the native foundation, release decisions, architecture and operations contracts.
 - [x] Create the Ninja project, four ARM64 presets, nine archives and four unresolved programs.
-- [ ] Vendor doctest and exercise all four programs.
+- [x] Vendor doctest and exercise all four programs.
 - [ ] Implement dynamic account discovery, markers and account fixtures.
 - [ ] Implement bounded JSON parity comparison and exercise a real mismatch.
 - [x] Define and validate both ARM64 CI jobs.
@@ -21,6 +21,10 @@ On Linux AArch64, `cmake -S cpp --preset linux-arm64-debug` and
 libraries and four executables. Each program returned 78 with no arguments,
 0 for `--version` alone and 78 for `--version extra`. The compiler selected
 by the runner was GNU C++ 15.2.0.
+
+`phase0.smoke` passed in CTest for all four programs, including the extra
+argument case. The vendored doctest v2.5.3 header and MIT license match the
+upstream hashes recorded in `third_party/doctest/README.md`.
 
 The workflow parsed locally with PyYAML. Its three triggers select builds on
 `ubuntu-24.04-arm` and `macos-15`. Each job checks the machine architecture,

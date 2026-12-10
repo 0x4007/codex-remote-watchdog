@@ -25,4 +25,15 @@ install(TARGETS ${programs} RUNTIME DESTINATION bin)
 
 if(WATCHDOG_BUILD_TESTS)
   enable_testing()
+
+  add_library(watchdog_doctest INTERFACE)
+  target_include_directories(watchdog_doctest SYSTEM INTERFACE third_party/doctest)
+
+  add_executable(watchdog_smoke_tests tests/smoke/phase0_test.cpp)
+  target_link_libraries(watchdog_smoke_tests PRIVATE watchdog_doctest)
+  add_dependencies(watchdog_smoke_tests ${programs})
+  add_test(NAME phase0.smoke COMMAND watchdog_smoke_tests
+    $<TARGET_FILE:run-controller> $<TARGET_FILE:run-helper>
+    $<TARGET_FILE:watchdog-native-ops> $<TARGET_FILE:watchdog-platform-canary>)
+  set_tests_properties(phase0.smoke PROPERTIES TIMEOUT 15)
 endif()
