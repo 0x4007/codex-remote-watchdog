@@ -467,9 +467,6 @@ where
     )
     .await;
 
-    let sharing_report =
-        sharing::maintain_shared_access(&mut watchdog, &mut observations, runtime, clock, &mut log)
-            .await;
     let refresh_failures = refresh::attempt_proactive_refresh(
         state,
         &mut observations,
@@ -479,6 +476,15 @@ where
         &mut log,
     )
     .await?;
+    let sharing_report = sharing::maintain_shared_access(
+        &mut watchdog,
+        &mut observations,
+        &refresh_failures,
+        runtime,
+        clock,
+        &mut log,
+    )
+    .await;
     let mut extra_failures: Vec<CredentialFailure> = sharing_report
         .failures
         .iter()
@@ -490,7 +496,11 @@ where
             kind: Some(CredentialFailureKind::SharingUnverified),
         })
         .collect();
-    extra_failures.extend(refresh_failures);
+    extra_failures.extend(refresh_failures.into_iter().filter(|failure| {
+        !sharing_report
+            .repaired
+            .contains(&(failure.target, failure.profile))
+    }));
 
     alerts::report_host_local_credentials(
         runtime,

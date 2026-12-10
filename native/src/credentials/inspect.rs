@@ -223,6 +223,7 @@ pub fn write_access_binding(
         sharing: ACCESS_SHARING.to_owned(),
         op: AccessOperation::Export,
         auth: None,
+        handover: None,
     };
     let bytes = serde_json::to_vec(&envelope)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;

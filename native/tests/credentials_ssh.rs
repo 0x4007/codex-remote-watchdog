@@ -23,6 +23,7 @@ fn envelope(op: AccessOperation, auth: Option<ExternalAuth>) -> AccessEnvelope {
         sharing: ACCESS_SHARING.to_owned(),
         op,
         auth,
+        handover: None,
     }
 }
 

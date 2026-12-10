@@ -433,6 +433,7 @@ async fn access_only_adopt_proves_login_account_update_rate_read_and_relay() {
         sharing: ACCESS_SHARING.to_owned(),
         op: AccessOperation::Adopt,
         auth: Some(auth),
+        handover: None,
     };
     let socket_path = temp
         .path()

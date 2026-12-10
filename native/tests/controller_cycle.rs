@@ -663,6 +663,7 @@ fn export_run(binding: &AccessBinding) -> HelperRun {
         sharing: ACCESS_SHARING.to_owned(),
         op: AccessOperation::Import,
         auth: Some(fixture_auth()),
+        handover: None,
     };
     envelope_run(
         "export",
@@ -978,6 +979,243 @@ async fn native_destination_is_never_replaced_even_when_a_valid_owner_exists() {
     assert!(runtime.helper_calls("import").is_empty());
     assert!(runtime.helper_calls("adopt").is_empty());
     assert!(state.snapshot().access_owners.is_none());
+}
+
+#[tokio::test]
+async fn refused_owner_refresh_hands_over_and_clears_the_login_alert() {
+    let now = 1_800_000_000_000;
+    let clock = FakeClock::new(now);
+    let account = account_hash(FIXTURE_ACCOUNT_ID);
+    let user = user_hash(FIXTURE_USER_ID);
+    let source_sha = "a".repeat(64);
+    let old_sha = "d".repeat(64);
+    let leaf_sha = sha256_hex(auth_bytes(&fixture_auth()).unwrap());
+    let state = FakeState::with_cooldown(pinned_state(now, &account));
+    let mut runtime = FakeRuntime::new();
+    runtime.push(
+        ExecutionTarget::Remote(HostId::Vps),
+        "cycle",
+        cycle_run(
+            "ok",
+            "connected",
+            vec![profile(
+                "primary",
+                true,
+                Some("chatgpt"),
+                Some(&old_sha),
+                Some(&account),
+                Some(&user),
+                None,
+                Some(now + 60_000),
+                Some(now - 6 * 24 * 60 * 60_000),
+                None,
+            )],
+            vec![validation("primary", "valid", Some(200))],
+            Some(gateway("ok")),
+            None,
+            None,
+        ),
+    );
+    runtime.push(
+        ExecutionTarget::Remote(HostId::Mac),
+        "cycle",
+        cycle_run(
+            "ok",
+            "connected",
+            vec![profile(
+                "primary",
+                true,
+                Some("chatgpt"),
+                Some(&source_sha),
+                Some(&account),
+                Some(&user),
+                Some(&leaf_sha),
+                Some(now + 60_000),
+                Some(now),
+                None,
+            )],
+            vec![validation("primary", "valid", Some(200))],
+            Some(gateway("ok")),
+            None,
+            None,
+        ),
+    );
+    runtime.push(
+        ExecutionTarget::Remote(HostId::Mac),
+        "validate",
+        envelope_run(
+            "validate",
+            Some(true),
+            json!({"result":{"profile":"primary","class":"valid","httpStatus":200,"validatedSha256":source_sha}}),
+            None,
+        ),
+    );
+    runtime.push(
+        ExecutionTarget::Remote(HostId::Vps),
+        "validate",
+        envelope_run(
+            "validate",
+            Some(true),
+            json!({"result":{"profile":"primary","class":"valid","httpStatus":200,"validatedSha256":old_sha}}),
+            None,
+        ),
+    );
+    runtime.push(
+        ExecutionTarget::Remote(HostId::Vps),
+        "refresh-profile",
+        envelope_run(
+            "refresh-profile",
+            Some(true),
+            json!({"result":"failed","detail":"refresh refused with 401"}),
+            None,
+        ),
+    );
+    runtime.push(
+        ExecutionTarget::Remote(HostId::Mac),
+        "export",
+        export_run(&binding(&source_sha, &leaf_sha, &account, &user)),
+    );
+    runtime.push(
+        ExecutionTarget::Remote(HostId::Vps),
+        "import",
+        envelope_run(
+            "import",
+            Some(true),
+            json!({"result": {"code": "promoted"}}),
+            None,
+        ),
+    );
+    runtime.push(
+        ExecutionTarget::Remote(HostId::Vps),
+        "adopt",
+        envelope_run("adopt", Some(true), json!({}), None),
+    );
+    for _ in 0..2 {
+        runtime.push(
+            ExecutionTarget::Remote(HostId::Vps),
+            "inspect",
+            envelope_run(
+                "inspect",
+                Some(true),
+                json!({"profiles": [profile(
+                    "primary", true, Some("chatgptAuthTokens"), Some(&leaf_sha), Some(&account),
+                    Some(&user), Some(&leaf_sha), Some(now + 60_000), Some(now), None
+                )]}),
+                None,
+            ),
+        );
+    }
+    runtime.push(
+        ExecutionTarget::Remote(HostId::Vps),
+        "validate",
+        envelope_run(
+            "validate",
+            Some(true),
+            json!({"result":{"profile":"primary","class":"valid","httpStatus":200,"validatedSha256":leaf_sha}}),
+            None,
+        ),
+    );
+
+    let summary = run_cycle(&state, &mut runtime, &clock).await.unwrap();
+    assert_eq!(summary.shares_applied, 1);
+    assert_eq!(summary.notifications_sent, 0);
+    assert!(runtime.notify_requests.is_empty());
+    assert_eq!(runtime.helper_calls("refresh-profile").len(), 1);
+    assert_eq!(runtime.helper_calls("import").len(), 1);
+    assert_eq!(runtime.helper_calls("adopt").len(), 1);
+    let saved = state.snapshot();
+    let owner = &saved.access_owners.as_ref().unwrap()["vps:primary"];
+    assert_eq!(owner.owner_host, AccessOwnerHost::Mac);
+    assert_eq!(owner.leaf_sha256, leaf_sha);
+    assert!(summary.events.iter().any(|event| {
+        event.action == "shared-access"
+            && event.host.as_deref() == Some("vps")
+            && event.fields.get("owner").map(String::as_str) == Some("mac")
+            && event.result.as_deref() == Some("applied")
+    }));
+    assert!(!runtime
+        .notify_requests
+        .iter()
+        .any(|request| request.title.contains("sign in required")));
+}
+
+#[tokio::test]
+async fn refused_owner_refresh_never_copies_a_different_account() {
+    let now = 1_800_000_000_000;
+    let clock = FakeClock::new(now);
+    let owner_account = "1111111111111111";
+    let other_account = "2222222222222222";
+    let user = user_hash(FIXTURE_USER_ID);
+    let state = FakeState::with_cooldown(pinned_state(now, owner_account));
+    let mut runtime = FakeRuntime::new();
+    runtime.push(
+        ExecutionTarget::Remote(HostId::Vps),
+        "cycle",
+        cycle_run(
+            "ok",
+            "connected",
+            vec![profile(
+                "primary",
+                true,
+                Some("chatgpt"),
+                Some(&"d".repeat(64)),
+                Some(owner_account),
+                Some(&user),
+                None,
+                Some(now + 60_000),
+                Some(now - 6 * 24 * 60 * 60_000),
+                None,
+            )],
+            vec![validation("primary", "valid", Some(200))],
+            Some(gateway("ok")),
+            None,
+            None,
+        ),
+    );
+    runtime.push(
+        ExecutionTarget::Remote(HostId::Mac),
+        "cycle",
+        cycle_run(
+            "ok",
+            "connected",
+            vec![profile(
+                "primary",
+                true,
+                Some("chatgpt"),
+                Some(&"a".repeat(64)),
+                Some(other_account),
+                Some(&user),
+                Some(&"b".repeat(64)),
+                Some(now + 60_000),
+                Some(now),
+                None,
+            )],
+            vec![validation("primary", "valid", Some(200))],
+            Some(gateway("ok")),
+            None,
+            None,
+        ),
+    );
+    runtime.push(
+        ExecutionTarget::Remote(HostId::Vps),
+        "refresh-profile",
+        envelope_run(
+            "refresh-profile",
+            Some(true),
+            json!({"result":"failed","detail":"refresh refused with 401"}),
+            None,
+        ),
+    );
+
+    let summary = run_cycle(&state, &mut runtime, &clock).await.unwrap();
+    assert_eq!(summary.shares_applied, 0);
+    assert!(runtime.helper_calls("export").is_empty());
+    assert!(runtime.helper_calls("import").is_empty());
+    assert!(state.snapshot().access_owners.is_none());
+    assert!(runtime
+        .notify_requests
+        .iter()
+        .any(|request| request.title.contains("sign in required")));
 }
 
 #[tokio::test]

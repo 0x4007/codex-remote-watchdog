@@ -75,6 +75,7 @@ fn envelope(adopt: bool) -> (AccessEnvelope, Vec<u8>) {
                 AccessOperation::Import
             },
             auth: Some(auth),
+            handover: None,
         },
         leaf,
     )

@@ -8,6 +8,8 @@ The systemd user timer admits one cycle every five minutes. The controller keeps
 
 Each native Codex host owns its separately authorized refresh chain. The watchdog preserves the fixed host-local policy, validated access-only envelope exception, identity and CAS checks, idle gates, helper grants and cooldowns. Automatic credential-mtime restarts remain disabled. Existing credentials, caches, backups, sessions and external installed tools are outside source cleanup.
 
+One host at a time owns an account's refresh-token chain. If that owner's refresh is refused or does not advance while another host holds a valid same-account credential, the working host becomes the owner and every failed destination is repaired with an access-only leaf under the same CAS and identity checks. Unknown ownership and different accounts are never reassigned.
+
 Health checks, tests and acceptance never submit inference. The fixed typed repair router is the sole authorized inference path after mechanical repair fails: Ubiquity AI gateway `POST https://ai.ubq.fi/v1/decisions`, pinned model `~liquid/d1-ultra-latest` (currently resolving to `liquid/d1.3-ultra-20261130`), `UOS_AI_TOKEN` only, a 25-second deadline, 256 KiB response budget, 0.60 confidence threshold and one-hour attempt cooldown. Safe provider-failure alerts identify the actual durable attempt; duplicate delivery of that attempt is suppressed. See [AGENTS.md](AGENTS.md) and [native operations](native/ops/README.md).
 
 ## Files

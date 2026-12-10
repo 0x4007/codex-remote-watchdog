@@ -113,6 +113,7 @@ pub async fn import<R: RuntimePort, C: Clock>(
     };
     match import_shared_access(
         &scope.home,
+        scope.target,
         profile,
         expected_sha256,
         account_hash,

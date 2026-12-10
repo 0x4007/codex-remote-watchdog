@@ -10,7 +10,8 @@ use super::CycleLog;
 use crate::controller::CycleEvent;
 use crate::credentials::{
     access_identity, account_hash, auth_bytes, sha256_hex, shared_profile, user_hash,
-    AccessBinding, AccessEnvelope, AccessOperation, AccessOwnerHost, ExternalAuth, ACCESS_SHARING,
+    AccessBinding, AccessEnvelope, AccessOperation, AccessOwnerHost, ExternalAuth, OwnerHandover,
+    ACCESS_SHARING,
 };
 use crate::host::{ExecutionTarget, HostId, ProfileId, SSH_DEADLINE_MS};
 use crate::protocol::ValidationClass;
@@ -33,6 +34,7 @@ pub(crate) struct ShareFailure {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct ShareReport {
     pub failures: Vec<ShareFailure>,
+    pub repaired: Vec<(ExecutionTarget, ProfileId)>,
     pub applied: u32,
     pub pool_failures: u32,
 }
@@ -52,6 +54,7 @@ struct ShareApplied {
 pub(crate) async fn maintain_shared_access<R, C>(
     state: &mut WatchdogState,
     observations: &mut HashMap<ExecutionTarget, Observation>,
+    refresh_failures: &[crate::controller::alerts::CredentialFailure],
     runtime: &mut R,
     clock: &C,
     log: &mut CycleLog,
@@ -63,8 +66,11 @@ where
     let mut report = ShareReport::default();
     remember_owners(state, observations);
     let now = clock.wall_ms();
-    for host in [HostId::Vps, HostId::Mac] {
-        let target = ExecutionTarget::Remote(host);
+    for target in [
+        ExecutionTarget::Remote(HostId::Vps),
+        ExecutionTarget::Remote(HostId::Mac),
+        ExecutionTarget::LocalPi,
+    ] {
         let (sharing_enabled, profiles) = match observations.get(&target) {
             Some(destination) => (
                 destination.access_sharing.as_deref() == Some(ACCESS_SHARING),
@@ -83,22 +89,40 @@ where
             else {
                 continue;
             };
-            let key = format!("{}:{}", host.as_str(), profile.as_str());
-            if owner_claimed(state, host, profile) {
-                continue;
+            let key = format!("{}:{}", target.as_str(), profile.as_str());
+            // A native file is its own refresh-chain owner regardless of a
+            // stale external-consumer binding left by an earlier generation.
+            let native_destination = destination_profile.exists
+                && destination_profile.auth_mode == Some(ProfileAuthMode::Chatgpt);
+            let established = if native_destination {
+                native_binding(target, profile, &destination_profile)
+            } else {
+                destination_profile.access_owner.clone().or_else(|| {
+                    state
+                        .access_owners
+                        .as_ref()
+                        .and_then(|owners| owners.get(&key))
+                        .cloned()
+                })
+            };
+            if native_destination {
+                if let Some(owners) = state.access_owners.as_mut() {
+                    owners.remove(&key);
+                }
             }
-            if destination_profile.exists
-                && destination_profile.auth_mode != Some(ProfileAuthMode::ChatgptAuthTokens)
-            {
-                continue;
-            }
-            let established = destination_profile.access_owner.clone().or_else(|| {
-                state
-                    .access_owners
-                    .as_ref()
-                    .and_then(|owners| owners.get(&key))
-                    .cloned()
-            });
+            let allow_rebind = established
+                .as_ref()
+                .and_then(owner_target)
+                .is_some_and(|owner| {
+                    owner_needs_rebinding(
+                        state,
+                        observations,
+                        refresh_failures,
+                        owner,
+                        profile,
+                        now,
+                    )
+                });
             let candidates = candidates_for(
                 state,
                 observations,
@@ -106,6 +130,8 @@ where
                 profile,
                 &destination_profile,
                 established.as_ref(),
+                refresh_failures,
+                allow_rebind,
                 now,
             );
             let Some(selected) = select_candidate(candidates) else {
@@ -136,6 +162,18 @@ where
                     .expect("validated user"),
                 extra: Default::default(),
             };
+            let handover = established.as_ref().and_then(|previous| {
+                (!owner_matches_target(&previous.owner_host, selected.target)).then(|| {
+                    destination_profile
+                        .sha256
+                        .clone()
+                        .map(|previous_sha256| OwnerHandover {
+                            previous_owner_host: previous.owner_host,
+                            previous_owner_profile: previous.owner_profile,
+                            previous_sha256,
+                        })
+                })?
+            });
             let exported = export_owner(runtime, selected.target, profile, &binding).await;
             let applied = match exported {
                 Ok(auth) => {
@@ -146,6 +184,7 @@ where
                         &binding,
                         auth,
                         destination_profile.sha256.clone(),
+                        handover.clone(),
                     )
                     .await
                 }
@@ -154,7 +193,13 @@ where
             match applied {
                 Ok(share) => {
                     report.applied += 1;
+                    if handover.is_some() {
+                        report.repaired.push((target, profile));
+                    }
                     update_destination(observations, target, share.profile.clone(), share.verdict);
+                    if let Some(previous) = established.as_ref() {
+                        rebind_owners(state, observations, previous, &binding);
+                    }
                     state
                         .access_owners
                         .get_or_insert_with(BTreeMap::new)
@@ -170,7 +215,7 @@ where
                     };
                     log.push(
                         CycleEvent::new("shared-access")
-                            .host(host.as_str())
+                            .host(target.as_str())
                             .field("profile", profile.as_str())
                             .field("owner", selected.target.as_str())
                             .result("applied"),
@@ -214,7 +259,7 @@ where
                         receipt.pool_reason = Some(reason.to_owned());
                         log.push(
                             CycleEvent::new("shared-access-pool")
-                                .host(host.as_str())
+                                .host(target.as_str())
                                 .field("profile", profile.as_str())
                                 .result(outcome)
                                 .field("before", before)
@@ -237,7 +282,7 @@ where
                 Err(()) => {
                     log.push(
                         CycleEvent::new("shared-access")
-                            .host(host.as_str())
+                            .host(target.as_str())
                             .field("profile", profile.as_str())
                             .result("deferred"),
                     );
@@ -283,13 +328,124 @@ fn remember_owners(
     }
 }
 
-fn owner_claimed(state: &WatchdogState, host: HostId, profile: ProfileId) -> bool {
-    state.access_owners.as_ref().is_some_and(|owners| {
-        owners.values().any(|owner| {
-            owner_matches_target(&owner.owner_host, ExecutionTarget::Remote(host))
-                && owner.owner_profile == shared_profile(profile).expect("shared profile")
-        })
+fn native_binding(
+    target: ExecutionTarget,
+    profile: ProfileId,
+    summary: &ProfileSummary,
+) -> Option<AccessBinding> {
+    Some(AccessBinding {
+        owner_host: owner_host(target),
+        owner_profile: shared_profile(profile)?,
+        source_sha256: summary.sha256.clone()?,
+        leaf_sha256: summary
+            .leaf_sha256
+            .clone()
+            .or_else(|| summary.sha256.clone())?,
+        account_id_hash: summary.account_id_hash.clone()?,
+        user_id_hash: summary.user_id_hash.clone()?,
+        extra: Default::default(),
     })
+}
+
+fn owner_target(owner: &AccessBinding) -> Option<ExecutionTarget> {
+    Some(match owner.owner_host {
+        AccessOwnerHost::Vps => ExecutionTarget::Remote(HostId::Vps),
+        AccessOwnerHost::Mac => ExecutionTarget::Remote(HostId::Mac),
+        AccessOwnerHost::Pi => ExecutionTarget::LocalPi,
+    })
+}
+
+fn owner_needs_rebinding(
+    state: &WatchdogState,
+    observations: &HashMap<ExecutionTarget, Observation>,
+    refresh_failures: &[crate::controller::alerts::CredentialFailure],
+    owner: ExecutionTarget,
+    profile: ProfileId,
+    now: i64,
+) -> bool {
+    if refresh_failures
+        .iter()
+        .any(|failure| failure.target == owner && failure.profile == profile)
+    {
+        return true;
+    }
+    let Some(observation) = observations.get(&owner) else {
+        return false;
+    };
+    let Some(summary) = observation.profile(profile) else {
+        return true;
+    };
+    !summary.exists
+        || refresh_attempt_did_not_advance(state, owner, profile, summary, now)
+        || summary.auth_mode != Some(ProfileAuthMode::Chatgpt)
+        || !summary.has_refresh_token
+        || summary
+            .access_expires_ms
+            .is_some_and(|expires| expires <= now)
+        || observation
+            .validation(profile)
+            .is_some_and(|verdict| verdict.class == ValidationClass::Invalid)
+}
+
+fn refresh_attempt_did_not_advance(
+    state: &WatchdogState,
+    target: ExecutionTarget,
+    profile: ProfileId,
+    summary: &ProfileSummary,
+    now: i64,
+) -> bool {
+    let key = format!("{}:{}", target.as_str(), profile.as_str());
+    let Some(attempt) = state.refresh_attempts.get(&key) else {
+        return false;
+    };
+    summary.last_refresh_ms.is_none_or(|last| {
+        now.saturating_sub(last) >= 2 * crate::host::REFRESH_ATTEMPT_INTERVAL_MS
+            && *attempt > last.saturating_add(60_000)
+    })
+}
+
+fn rebind_owners(
+    state: &mut WatchdogState,
+    observations: &HashMap<ExecutionTarget, Observation>,
+    previous: &AccessBinding,
+    next: &AccessBinding,
+) {
+    let Some(owners) = state.access_owners.as_mut() else {
+        return;
+    };
+    for (key, owner) in owners.iter_mut() {
+        if owner.owner_host != previous.owner_host
+            || owner.owner_profile != previous.owner_profile
+            || owner.account_id_hash != previous.account_id_hash
+            || owner.user_id_hash != previous.user_id_hash
+        {
+            continue;
+        }
+        let Some((target, profile)) = owner_key(key) else {
+            continue;
+        };
+        if observations
+            .get(&target)
+            .and_then(|observation| observation.profile(profile))
+            .is_some_and(|profile| profile.auth_mode == Some(ProfileAuthMode::ChatgptAuthTokens))
+        {
+            *owner = next.clone();
+        }
+    }
+}
+
+fn owner_key(value: &str) -> Option<(ExecutionTarget, ProfileId)> {
+    let (target, profile) = value.split_once(':')?;
+    Some((target_of(target)?, ProfileId::parse(profile)?))
+}
+
+fn target_of(value: &str) -> Option<ExecutionTarget> {
+    match value {
+        "vps" => Some(ExecutionTarget::Remote(HostId::Vps)),
+        "mac" => Some(ExecutionTarget::Remote(HostId::Mac)),
+        "pi" => Some(ExecutionTarget::LocalPi),
+        _ => None,
+    }
 }
 
 fn candidates_for(
@@ -299,6 +455,8 @@ fn candidates_for(
     profile: ProfileId,
     target: &ProfileSummary,
     established: Option<&AccessBinding>,
+    refresh_failures: &[crate::controller::alerts::CredentialFailure],
+    allow_rebind: bool,
     now: i64,
 ) -> Vec<Candidate> {
     let mut candidates = Vec::new();
@@ -322,6 +480,15 @@ fn candidates_for(
         if observation.validation(profile).map(|verdict| verdict.class)
             != Some(ValidationClass::Valid)
         {
+            continue;
+        }
+        if refresh_failures
+            .iter()
+            .any(|failure| failure.target == candidate_target && failure.profile == profile)
+        {
+            continue;
+        }
+        if refresh_attempt_did_not_advance(state, candidate_target, profile, &summary, now) {
             continue;
         }
         if summary.auth_mode != Some(ProfileAuthMode::Chatgpt)
@@ -355,11 +522,12 @@ fn candidates_for(
             continue;
         }
         if let Some(established) = established {
-            if !owner_matches_target(&established.owner_host, candidate_target)
-                || shared_profile(profile) != Some(established.owner_profile)
-                || established.user_id_hash != summary.user_id_hash.clone().unwrap_or_default()
-                || established.account_id_hash
-                    != summary.account_id_hash.clone().unwrap_or_default()
+            if !allow_rebind
+                && (!owner_matches_target(&established.owner_host, candidate_target)
+                    || shared_profile(profile) != Some(established.owner_profile)
+                    || established.user_id_hash != summary.user_id_hash.clone().unwrap_or_default()
+                    || established.account_id_hash
+                        != summary.account_id_hash.clone().unwrap_or_default())
             {
                 continue;
             }
@@ -404,7 +572,7 @@ async fn export_owner<R: RuntimePort>(
     profile: ProfileId,
     binding: &AccessBinding,
 ) -> Result<ExternalAuth, ()> {
-    let request = envelope_bytes(binding, AccessOperation::Export, None)?;
+    let request = envelope_bytes(binding, AccessOperation::Export, None, None)?;
     let run = runtime
         .run_helper(
             owner,
@@ -469,9 +637,15 @@ async fn apply_share<R: RuntimePort>(
     binding: &AccessBinding,
     auth: ExternalAuth,
     current_sha256: Option<String>,
+    handover: Option<OwnerHandover>,
 ) -> Result<ShareApplied, ()> {
-    if current_sha256.as_deref() != Some(binding.leaf_sha256.as_str()) {
-        let request = envelope_bytes(binding, AccessOperation::Import, Some(auth.clone()))?;
+    if handover.is_some() || current_sha256.as_deref() != Some(binding.leaf_sha256.as_str()) {
+        let request = envelope_bytes(
+            binding,
+            AccessOperation::Import,
+            Some(auth.clone()),
+            handover,
+        )?;
         let expected = current_sha256.clone();
         let run = runtime
             .run_helper(
@@ -490,7 +664,7 @@ async fn apply_share<R: RuntimePort>(
             return Err(());
         }
     }
-    let adopt_request = envelope_bytes(binding, AccessOperation::Adopt, Some(auth))?;
+    let adopt_request = envelope_bytes(binding, AccessOperation::Adopt, Some(auth), None)?;
     let adopted = runtime
         .run_helper(
             destination,
@@ -573,7 +747,7 @@ async fn reconcile_pool<R: RuntimePort>(
     target: ExecutionTarget,
     binding: &AccessBinding,
 ) -> Result<(bool, Option<super::model::PoolFacts>), &'static str> {
-    let request = envelope_bytes(binding, AccessOperation::GatewayPoolRepair, None)
+    let request = envelope_bytes(binding, AccessOperation::GatewayPoolRepair, None, None)
         .map_err(|_| "helper_result_unverified")?;
     let run = runtime
         .run_helper(
@@ -640,12 +814,14 @@ fn envelope_bytes(
     binding: &AccessBinding,
     op: AccessOperation,
     auth: Option<ExternalAuth>,
+    handover: Option<OwnerHandover>,
 ) -> Result<Vec<u8>, ()> {
     let envelope = AccessEnvelope {
         binding: binding.clone(),
         sharing: ACCESS_SHARING.to_owned(),
         op,
         auth,
+        handover,
     };
     serde_json::to_vec(&envelope).map_err(|_| ())
 }
