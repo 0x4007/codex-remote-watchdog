@@ -45,6 +45,7 @@ state roots in the build directory.
 | Group/other-writable or unreadable directory | Diagnostic identifies the failing entry. The valid primary survives. |
 | Both spellings of primary, in either creation order | `.codex` wins. The `.codex-primary` duplicate is diagnosed. The alias alone is accepted. |
 | Retired marker on `team`, including simultaneous silence | `team` is omitted. A snapshot verifies the names, file bytes, modes and mtimes under both roots. |
+| Retired malformed entry and retired primary aliases | Retirement is checked once per ID before account inspection. Only the active sibling appears, with no diagnostic for retired accounts. Both retirement regression tests failed against the prior implementation. |
 | Silence marker on `pavlovcik` | The profile is returned with `silent=true`. With no marker the same ID has `silent=false`. |
 | Malformed or inaccessible marker | Unknown retirement withholds the affected profile. Unknown silence keeps the profile silent. |
 | Supplied roots | A missing state root stays absent. A missing home or symlinked root gets a diagnostic. Ancestors supplied by the caller are trusted. |

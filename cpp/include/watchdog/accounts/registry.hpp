@@ -67,6 +67,7 @@ public:
     // Root ancestry is caller-trusted. The supplied roots and discovered directories
     // themselves must be non-symlink directories owned by the effective UID, without
     // group or other write permission.
+    // Retirement is checked before inspecting an account directory.
     [[nodiscard]] static DiscoveryResult discover(const std::filesystem::path& home,
                                                   const std::filesystem::path& state_root);
 };

@@ -102,9 +102,27 @@ FileState regular_file_at(int parent_fd, const fs::path& name, const fs::path& r
     return FileState::present;
 }
 
+DirectoryFd open_marker_directory(const DirectoryFd& state, const fs::path& directory,
+                                  std::vector<Diagnostic>& diagnostics) {
+    if (state.get() < 0) {
+        return DirectoryFd(-1, state.missing());
+    }
+    return open_owner_directory(state.get(), directory.filename(), directory, diagnostics, true);
+}
+
+FileState marker_state(const DirectoryFd& directory_fd, const fs::path& directory, const ProfileId& id,
+                       std::vector<Diagnostic>& diagnostics) {
+    if (directory_fd.get() < 0) {
+        return directory_fd.missing() ? FileState::absent : FileState::unknown;
+    }
+    return regular_file_at(directory_fd.get(), id.value(), directory / id.value(),
+                           DiagnosticKind::invalid_marker, DiagnosticKind::marker_unreadable, diagnostics);
+}
+
 using Candidates = std::map<ProfileId, fs::path>;
 
-Candidates find_candidates(const fs::path& home, std::vector<Diagnostic>& diagnostics) {
+Candidates find_candidates(const fs::path& home, const DirectoryFd& retired_fd,
+                           const fs::path& retired_path, std::vector<Diagnostic>& diagnostics) {
     auto home_fd = open_owner_directory(AT_FDCWD, without_trailing_separator(home), home, diagnostics);
     if (home_fd.get() < 0) {
         return {};
@@ -121,6 +139,7 @@ Candidates find_candidates(const fs::path& home, std::vector<Diagnostic>& diagno
     const std::unique_ptr<DIR, decltype(close_entries)> entries(listing, close_entries);
 
     Candidates candidates;
+    std::map<ProfileId, FileState> retirement;
     for (;;) {
         errno = 0;
         const dirent* entry = readdir(entries.get());
@@ -138,12 +157,20 @@ Candidates find_candidates(const fs::path& home, std::vector<Diagnostic>& diagno
         }
 
         const auto id = ProfileId::parse(name == ".codex" ? "primary" : name.substr(profile_prefix.size()));
-        auto config_home = home / name;
         if (!id) {
-            diagnostics.push_back({DiagnosticKind::invalid_id, config_home, {}});
+            diagnostics.push_back({DiagnosticKind::invalid_id, home / name, {}});
             continue;
         }
 
+        const auto [status, new_id] = retirement.try_emplace(*id, FileState::unknown);
+        if (new_id) {
+            status->second = marker_state(retired_fd, retired_path, *id, diagnostics);
+        }
+        if (status->second != FileState::absent) {
+            continue;
+        }
+
+        auto config_home = home / name;
         const auto config_fd = open_owner_directory(parent_fd, name, config_home, diagnostics);
         if (config_fd.get() < 0 ||
             regular_file_at(config_fd.get(), "auth.json", config_home / "auth.json",
@@ -163,23 +190,6 @@ Candidates find_candidates(const fs::path& home, std::vector<Diagnostic>& diagno
     return candidates;
 }
 
-DirectoryFd open_marker_directory(const DirectoryFd& state, const fs::path& directory,
-                                  std::vector<Diagnostic>& diagnostics) {
-    if (state.get() < 0) {
-        return DirectoryFd(-1, state.missing());
-    }
-    return open_owner_directory(state.get(), directory.filename(), directory, diagnostics, true);
-}
-
-FileState marker_state(const DirectoryFd& directory_fd, const fs::path& directory, const ProfileId& id,
-                       std::vector<Diagnostic>& diagnostics) {
-    if (directory_fd.get() < 0) {
-        return directory_fd.missing() ? FileState::absent : FileState::unknown;
-    }
-    return regular_file_at(directory_fd.get(), id.value(), directory / id.value(),
-                           DiagnosticKind::invalid_marker, DiagnosticKind::marker_unreadable, diagnostics);
-}
-
 }  // namespace
 
 std::optional<ProfileId> ProfileId::parse(std::string_view value) {
@@ -196,19 +206,15 @@ std::optional<ProfileId> ProfileId::parse(std::string_view value) {
 
 DiscoveryResult AccountRegistry::discover(const fs::path& home, const fs::path& state_root) {
     DiscoveryResult result;
-    const auto candidates = find_candidates(home, result.diagnostics);
     const auto state_fd = open_owner_directory(AT_FDCWD, without_trailing_separator(state_root),
                                                state_root, result.diagnostics, true);
     const auto retired_path = state_root / "retired-accounts";
-    const auto silent_path = state_root / "silent-accounts";
     const auto retired_fd = open_marker_directory(state_fd, retired_path, result.diagnostics);
+    const auto candidates = find_candidates(home, retired_fd, retired_path, result.diagnostics);
+    const auto silent_path = state_root / "silent-accounts";
     const auto silent_fd = open_marker_directory(state_fd, silent_path, result.diagnostics);
 
     for (const auto& [id, config_home] : candidates) {
-        if (marker_state(retired_fd, retired_path, id, result.diagnostics) != FileState::absent) {
-            continue;
-        }
-
         const auto silence = marker_state(silent_fd, silent_path, id, result.diagnostics);
         result.profiles.push_back({id, config_home / "auth.json", config_home,
                                    config_home / "app-server-control" / "app-server-control.sock",

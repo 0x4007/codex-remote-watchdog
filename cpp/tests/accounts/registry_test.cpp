@@ -276,6 +276,36 @@ TEST_CASE("retirement and silence come from marker files without mutating either
     CHECK(snapshot_tree(fixture.root) == before);
 }
 
+TEST_CASE("retired entries are omitted before account metadata and duplicate checks") {
+    const Fixture fixture;
+    fixture.account(".codex");
+    fixture.account(".codex-primary");
+    fs::create_directories(fixture.home / ".codex-team" / "auth.json");
+    fixture.marker("retired-accounts", "primary");
+    fixture.marker("retired-accounts", "team");
+    fixture.account(".codex-ubiquity");
+
+    const auto result = AccountRegistry::discover(fixture.home, fixture.state);
+    REQUIRE(result.profiles.size() == 1);
+    check_profile(result.profiles[0], "ubiquity", fixture.home / ".codex-ubiquity");
+    CHECK(result.diagnostics.empty());
+}
+
+TEST_CASE("a retirement marker problem is diagnosed once across primary aliases") {
+    const Fixture fixture;
+    fixture.account(".codex");
+    fixture.account(".codex-primary");
+    fs::create_directories(fixture.state / "retired-accounts" / "primary");
+    fixture.account(".codex-team");
+
+    const auto result = AccountRegistry::discover(fixture.home, fixture.state);
+    REQUIRE(result.profiles.size() == 1);
+    check_profile(result.profiles[0], "team", fixture.home / ".codex-team");
+    REQUIRE(result.diagnostics.size() == 1);
+    check_diagnostic(result.diagnostics[0], DiagnosticKind::invalid_marker,
+                     fixture.state / "retired-accounts" / "primary");
+}
+
 TEST_CASE("unverified retirement and silence do not become active alerts") {
     const Fixture fixture;
     fixture.account(".codex");

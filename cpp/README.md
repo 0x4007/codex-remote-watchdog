@@ -52,7 +52,8 @@ kind. Each profile has its config home, auth path and the native socket path
 | `<state-root>/retired-accounts/<id>` | One marker retires the account from checks and alerts. Its files and historical state stay in place. |
 | `<state-root>/silent-accounts/<id>` | The account remains available for checks with `silent=true`. |
 
-Retirement takes precedence. Missing marker directories require no setup.
+The registry checks retirement before inspecting the account directory. All
+returned profiles have `retired=false`. Missing marker directories require no setup.
 An unreadable or malformed marker produces a diagnostic. Unknown retirement
 withholds the affected profile, and unknown silence sets `silent=true`.
 The test fixture marks `pavlovcik` silent using the same per-account marker.
