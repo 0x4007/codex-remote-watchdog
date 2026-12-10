@@ -1,0 +1,54 @@
+name: C++ Phase 0
+
+"on":
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: cpp
+
+jobs:
+  linux-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Install build tools
+        run: |
+          test "$(uname -m)" = aarch64
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++
+      - name: Configure
+        run: cmake --preset linux-arm64-debug
+      - name: Build
+        run: cmake --build build/linux-arm64-debug --parallel 2
+      - name: Test
+        run: ctest --test-dir build/linux-arm64-debug --output-on-failure
+
+  macos-arm64:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Install missing build tools
+        run: |
+          test "$(uname -m)" = arm64
+          if ! command -v cmake >/dev/null; then
+            brew install cmake
+          fi
+          if ! command -v ninja >/dev/null; then
+            brew install ninja
+          fi
+      - name: Configure
+        run: cmake --preset macos-arm64-debug
+      - name: Build
+        run: cmake --build build/macos-arm64-debug --parallel 2
+      - name: Test
+        run: ctest --test-dir build/macos-arm64-debug --output-on-failure
