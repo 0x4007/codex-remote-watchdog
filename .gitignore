@@ -1,0 +1,5 @@
+# transient install/stage dirs and local backups
+.stage-*/
+backups/
+cov/
+.deno/

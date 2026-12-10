@@ -1,0 +1,58 @@
+[Unit]
+Description=Codex remote watchdog cycle (Pi-owned read-only client probe + credential sync)
+Documentation=file:/home/pi/repos/0x4007/codex-remote-watchdog/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/pi/repos/0x4007/codex-remote-watchdog
+# safepi remains outermost. The accepted native-cycle launcher re-enters one
+# sibling user scope with the existing resource limits and reads them back.
+# Parent service limits alone do not bound a sibling scope; shared safepi
+# defaults remain unchanged by this template.
+Environment=SAFEPI_MEMORY_HIGH=96M
+Environment=SAFEPI_MEMORY_MAX=160M
+Environment=SAFEPI_CPU_QUOTA=25%
+Environment=SAFEPI_TASKS_MAX=64
+# Preserve the existing host PATH; the native launcher uses an absolute path.
+Environment=PATH=/home/pi/.deno/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# Journald attributes each message to the cgroup of the process that writes it,
+# and safepi runs the payload in a sibling scope. The payload's own console
+# output therefore landed under run-*.scope, so a plain
+# `journalctl -u codex-remote-watchdog.service` showed only systemd's own
+# Starting/Finished lines and no cycle result. Piping the payload through `cat`
+# -- a child of THIS unit -- re-attributes every cycle line to this unit and
+# leaves one place to read the cycle. `pipefail` is required: otherwise the
+# pipeline reports cat's success and hides a non-zero payload exit from systemd.
+# The payload still runs under safepi in its own scope, unchanged.
+ExecStart=/bin/bash -c 'set -o pipefail; /usr/local/bin/safepi /home/pi/.local/lib/codex-remote-watchdog/current/native-cycle 2>&1 | cat'
+
+EnvironmentFile=-%h/.config/codex-remote-watchdog.env
+SyslogIdentifier=codex-remote-watchdog
+TimeoutStartSec=240
+TimeoutStopSec=30
+KillMode=control-group
+MemoryHigh=96M
+MemoryMax=160M
+MemorySwapMax=64M
+CPUQuota=25%
+IOWeight=100
+TasksMax=64
+Nice=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+# These unit directives are retained as additional host hardening. They are not
+# the Rust worker boundary: the selected native helper/controller launches its
+# engine worker under bubblewrap plus seccomp on Linux (and deny-default Seatbelt
+# on the Mac) with only that invocation's grant. Missing enforcement fails closed;
+# an ordinary cycle or an empty capability table is not accepted as proof.
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/.local/state/codex-remote-watchdog
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=default.target

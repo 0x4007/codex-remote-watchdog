@@ -1,0 +1,328 @@
+#!/bin/sh
+# Fixed-host publisher for already packaged, schema-2 native watchdog releases.
+# This script never builds, downloads, installs legacy modules, selects a
+# candidate executable as its verifier, or touches credentials/services/state.
+set -eu
+
+usage() {
+  cat >&2 <<'USAGE'
+usage:
+  native-install stage HOST SOURCE_SHA POLICY_SHA256 BUNDLE_DIR
+  native-install verify HOST SOURCE_SHA POLICY_SHA256
+  native-install select HOST SOURCE_SHA POLICY_SHA256 EXPECTED_CURRENT|-
+  native-install publish HOST SOURCE_SHA POLICY_SHA256 EXPECTED_CURRENT|- BUNDLE_DIR
+  native-install rollback HOST EXPECTED_CURRENT|- [POLICY_SHA256]
+HOST is exactly pi, mac, or vps.
+USAGE
+  exit 64
+}
+
+[ "$#" -ge 1 ] || usage
+action=$1
+shift
+
+limit_hex() {
+  value=$1
+  length=$2
+  [ "${#value}" -eq "$length" ] || return 1
+  case "$value" in *[!0-9a-f]*) return 1 ;; esac
+}
+
+configure_host() {
+  host=$1
+  case "$host" in
+    pi)
+      home=${HOME:-}
+      target=linux-arm64
+      ssh_target=
+      ;;
+    mac)
+      home=/Users/nv
+      target=macos-arm64
+      ssh_target=nv@m1.local
+      ;;
+    vps)
+      home=/home/codex
+      target=linux-arm64
+      ssh_target=codex@ssh.vps.pavlovcik.com
+      ;;
+    *) echo "unsupported host: $host" >&2; exit 64 ;;
+  esac
+  [ -n "$home" ] || { echo "HOME is required for host pi" >&2; exit 64; }
+  case "$home" in
+    /*) ;;
+    *) echo "host home must be absolute" >&2; exit 64 ;;
+  esac
+  case "$home" in *"'"*|*'
+'*) echo "host home contains an unsafe character" >&2; exit 64 ;; esac
+  base=$home/.local/lib/codex-remote-watchdog
+  ops=$base/tools/watchdog-native-ops
+}
+
+run_scope() {
+  script=$1
+  if [ "$host" = pi ]; then
+    sh -ec "$script"
+  else
+    ssh -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 \
+      -o ServerAliveCountMax=1 -o ConnectionAttempts=1 "$ssh_target" "$script"
+  fi
+}
+
+sha256_file() {
+  file=$1
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$file" | awk '{print $1}'
+  else
+    shasum -a 256 "$file" | awk '{print $1}'
+  fi
+}
+
+preflight_bundle() {
+  bundle=$1
+  source=$2
+  policy=$3
+  target=$4
+  [ -d "$bundle" ] || { echo "bundle directory is absent" >&2; exit 66; }
+  [ ! -L "$bundle" ] || { echo "bundle root is a symlink" >&2; exit 66; }
+  bundle=$(CDPATH= cd -P -- "$bundle" && pwd -P)
+  [ "${bundle##*/}" = "$target" ] || { echo "bundle target directory differs from host target" >&2; exit 66; }
+  [ "$(basename "$(dirname "$bundle")")" = "$source" ] || { echo "bundle source directory differs from source SHA" >&2; exit 66; }
+  manifest=$bundle/.release.json
+  [ -f "$manifest" ] && [ ! -L "$manifest" ] || { echo "bundle manifest is not a regular file" >&2; exit 66; }
+  for file in run-controller run-helper watchdog-native-ops native-cycle ops/gateway-repair-bridge.mjs; do
+    [ -f "$bundle/$file" ] && [ ! -L "$bundle/$file" ] || { echo "bundle required file is absent or nonregular: $file" >&2; exit 66; }
+  done
+  [ -d "$bundle/policies" ] && [ ! -L "$bundle/policies" ] || { echo "bundle policies directory is absent or a symlink" >&2; exit 66; }
+  if find "$bundle" -type l -print | grep -q .; then
+    echo "bundle contains a symlink" >&2
+    exit 66
+  fi
+  if find "$bundle" ! \( -type f -o -type d \) -print | grep -q .; then
+    echo "bundle contains a nonregular entry" >&2
+    exit 66
+  fi
+  file_count=$(find "$bundle" -print | wc -l | tr -d ' ')
+  [ "$file_count" -le 512 ] || { echo "bundle file count exceeds the fixed bound" >&2; exit 66; }
+  size_kib=$(du -sk "$bundle" | awk '{print $1}')
+  [ "$size_kib" -le 524288 ] || { echo "bundle byte size exceeds the fixed bound" >&2; exit 66; }
+  if ! python3 - "$manifest" "$source" "$policy" "$target" <<'PY'
+import json,sys
+path,source,policy,target=sys.argv[1:]
+try:
+    value=json.load(open(path,encoding='utf-8'))
+except Exception as error:
+    raise SystemExit(f"bundle manifest is unreadable: {error}")
+expected={
+    'schemaVersion':2,
+    'sourceSha':source,
+    'platform':target,
+    'policySha256':policy,
+}
+for key,want in expected.items():
+    if value.get(key) != want:
+        raise SystemExit(f"bundle manifest {key} differs from the fixed publication identity")
+PY
+  then
+    echo "bundle manifest preflight failed" >&2
+    exit 66
+  fi
+}
+
+stage_release() {
+  bundle=$1
+  source=$2
+  archive=$(mktemp "${TMPDIR:-/tmp}/watchdog-native-stage.XXXXXX")
+  trap 'rm -f "$archive"' EXIT HUP INT TERM
+  producer_os=$(uname -s 2>/dev/null) || { echo "unsupported archive producer OS" >&2; exit 66; }
+  case "$producer_os" in
+    Darwin)
+      COPYFILE_DISABLE=1 /usr/bin/tar --format=ustar --no-mac-metadata --no-xattrs --no-acls --no-fflags -C "$bundle" -cf "$archive" .
+      ;;
+    Linux)
+      /bin/tar --format=ustar -C "$bundle" -cf "$archive" .
+      ;;
+    *)
+      echo "unsupported archive producer OS: $producer_os" >&2
+      exit 66
+      ;;
+  esac
+  remote_script=$(cat <<SCRIPT
+set -eu
+umask 077
+base='$base'
+ops='$ops'
+dest='$base/releases/$source/$target'
+[ -f "\$ops" ] && [ ! -L "\$ops" ] && [ -x "\$ops" ] || { echo "independent verified watchdog-native-ops is unavailable" >&2; exit 66; }
+[ ! -e "\$dest" ] || { echo "immutable native release already exists" >&2; exit 65; }
+mkdir -p "\$base/releases/$source"
+verify_home="\$base/.verify.\$\$"
+verify_owned=0
+cleanup_verify_home() {
+  [ "\$verify_owned" = 1 ] || return 0
+  [ -d "\$verify_home" ] && [ ! -L "\$verify_home" ] || return 0
+  find "\$verify_home" -type d -exec chmod u+w {} + 2>/dev/null || true
+  find "\$verify_home" -type f -exec chmod u+w {} + 2>/dev/null || true
+  rm -rf "\$verify_home"
+}
+if ! mkdir -m 700 "\$verify_home"; then
+  echo "private staging path already exists or cannot be created" >&2
+  exit 66
+fi
+verify_owned=1
+trap cleanup_verify_home EXIT HUP INT TERM
+stage_root="\$verify_home/.local/lib/codex-remote-watchdog/releases/$source"
+mkdir -p "\$stage_root"
+tmp="\$stage_root/$target"
+mkdir -m 700 "\$tmp"
+consumer_os=\$(uname -s 2>/dev/null) || { echo "unsupported archive consumer OS" >&2; exit 66; }
+if [ "\$consumer_os" = Darwin ]; then
+  /usr/bin/tar --no-same-owner -p -xf - -C "\$tmp"
+elif [ "\$consumer_os" = Linux ]; then
+  /bin/tar --delay-directory-restore --no-same-owner --same-permissions -xf - -C "\$tmp"
+else
+  echo "unsupported archive consumer OS: \$consumer_os" >&2
+  exit 66
+fi
+"\$ops" verify "\$verify_home" '$source' '$policy' '$target' >/dev/null
+[ ! -e "\$dest" ] || { echo "immutable native release appeared during staging" >&2; exit 65; }
+mv "\$tmp" "\$dest"
+cleanup_verify_home
+trap - EXIT HUP INT TERM
+SCRIPT
+)
+  run_scope "$remote_script" < "$archive"
+  rm -f "$archive"
+  trap - EXIT HUP INT TERM
+  manifest_hash=$(sha256_file "$bundle/.release.json")
+  printf '{"action":"stage","host":"%s","source":"%s","policy":"%s","target":"%s","manifestSha256":"%s"}\n' \
+    "$host" "$source" "$policy" "$target" "$manifest_hash"
+}
+
+verify_release() {
+  source=$1
+  policy=$2
+  remote_script=$(cat <<SCRIPT
+set -eu
+base='$base'
+ops='$ops'
+[ -f "\$ops" ] && [ ! -L "\$ops" ] && [ -x "\$ops" ] || { echo "independent verified watchdog-native-ops is unavailable" >&2; exit 66; }
+"\$ops" verify '$home' '$source' '$policy' '$target' >/dev/null
+SCRIPT
+)
+  run_scope "$remote_script"
+  printf '{"action":"verify","host":"%s","source":"%s","policy":"%s","target":"%s"}\n' \
+    "$host" "$source" "$policy" "$target"
+}
+
+select_release() {
+  source=$1
+  policy=$2
+  expected=$3
+  case "$expected" in
+    -|none) expected_arg=- ;;
+    "$base"/releases/*) expected_arg=$expected ;;
+    *) echo "expected current must be - or an exact release path" >&2; exit 64 ;;
+  esac
+  remote_script=$(cat <<SCRIPT
+set -eu
+base='$base'
+ops='$ops'
+[ -f "\$ops" ] && [ ! -L "\$ops" ] && [ -x "\$ops" ] || { echo "independent verified watchdog-native-ops is unavailable" >&2; exit 66; }
+if [ ! -e "\$base/current" ]; then
+  echo "initial-native-selection: no previous native selector; rollback requires the recorded legacy recipe" >&2
+fi
+"\$ops" select '$home' '$source' '$policy' '$target' '$expected_arg' '$policy'
+SCRIPT
+)
+  run_scope "$remote_script" >/dev/null
+  printf '{"action":"select","host":"%s","source":"%s","policy":"%s","target":"%s"}\n' \
+    "$host" "$source" "$policy" "$target"
+}
+
+rollback_release() {
+  expected=$1
+  policy=${2:-}
+  case "$expected" in
+    -|none) expected_arg=- ;;
+    "$base"/releases/*) expected_arg=$expected ;;
+    *) echo "expected current must be - or an exact release path" >&2; exit 64 ;;
+  esac
+  if [ -n "$policy" ]; then
+    limit_hex "$policy" 64 || { echo "policy SHA must be 64 lowercase hex" >&2; exit 64; }
+  fi
+  remote_script=$(cat <<SCRIPT
+set -eu
+base='$base'
+ops='$ops'
+[ -f "\$ops" ] && [ ! -L "\$ops" ] && [ -x "\$ops" ] || { echo "independent verified watchdog-native-ops is unavailable" >&2; exit 66; }
+[ -L "\$base/previous" ] || {
+  echo "initial-native-selection: no previous native release exists" >&2
+  echo "use the recorded legacy TypeScript/helper rollback recipe; native rollback is unavailable" >&2
+  exit 69
+}
+if [ -n '$policy' ]; then
+  "\$ops" rollback '$home' '$expected_arg' '$policy'
+else
+  "\$ops" rollback '$home' '$expected_arg'
+fi
+SCRIPT
+)
+  run_scope "$remote_script" >/dev/null
+  printf '{"action":"rollback","host":"%s"}\n' "$host"
+}
+
+case "$action" in
+  stage)
+    [ "$#" -eq 4 ] || usage
+    configure_host "$1"
+    source=$2
+    policy=$3
+    bundle=$4
+    limit_hex "$source" 40 || { echo "source SHA must be 40 lowercase hex" >&2; exit 64; }
+    limit_hex "$policy" 64 || { echo "policy SHA must be 64 lowercase hex" >&2; exit 64; }
+    preflight_bundle "$bundle" "$source" "$policy" "$target"
+    stage_release "$bundle" "$source"
+    ;;
+  verify)
+    [ "$#" -eq 3 ] || usage
+    configure_host "$1"
+    source=$2
+    policy=$3
+    limit_hex "$source" 40 || { echo "source SHA must be 40 lowercase hex" >&2; exit 64; }
+    limit_hex "$policy" 64 || { echo "policy SHA must be 64 lowercase hex" >&2; exit 64; }
+    verify_release "$source" "$policy"
+    ;;
+  select)
+    [ "$#" -eq 4 ] || usage
+    configure_host "$1"
+    source=$2
+    policy=$3
+    expected=$4
+    limit_hex "$source" 40 || { echo "source SHA must be 40 lowercase hex" >&2; exit 64; }
+    limit_hex "$policy" 64 || { echo "policy SHA must be 64 lowercase hex" >&2; exit 64; }
+    select_release "$source" "$policy" "$expected"
+    ;;
+  publish)
+    [ "$#" -eq 5 ] || usage
+    configure_host "$1"
+    source=$2
+    policy=$3
+    expected=$4
+    bundle=$5
+    limit_hex "$source" 40 || { echo "source SHA must be 40 lowercase hex" >&2; exit 64; }
+    limit_hex "$policy" 64 || { echo "policy SHA must be 64 lowercase hex" >&2; exit 64; }
+    preflight_bundle "$bundle" "$source" "$policy" "$target"
+    stage_release "$bundle" "$source"
+    verify_release "$source" "$policy"
+    select_release "$source" "$policy" "$expected"
+    printf '{"action":"publish","host":"%s","source":"%s","policy":"%s","target":"%s"}\n' \
+      "$host" "$source" "$policy" "$target"
+    ;;
+  rollback)
+    [ "$#" -eq 2 ] || [ "$#" -eq 3 ] || usage
+    configure_host "$1"
+    rollback_release "$2" "${3:-}"
+    ;;
+  *) usage ;;
+esac

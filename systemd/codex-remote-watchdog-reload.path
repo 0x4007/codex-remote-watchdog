@@ -1,0 +1,13 @@
+[Unit]
+Description=Reload systemd user units when watchdog definitions change
+Documentation=file:/home/pi/repos/0x4007/codex-remote-watchdog/README.md
+
+[Path]
+# Watch the directory, not individual files: catches in-place edits, atomic
+# renames, additions, and deletions. PathChanged= is satisfied when a write
+# handle closes, so a completed edit is what triggers the reload.
+PathChanged=/home/pi/repos/0x4007/codex-remote-watchdog/systemd
+Unit=codex-remote-watchdog-reload.service
+
+[Install]
+WantedBy=default.target

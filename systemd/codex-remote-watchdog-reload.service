@@ -1,0 +1,10 @@
+[Unit]
+Description=Run systemctl --user daemon-reload after watchdog definition changes
+Documentation=file:/home/pi/repos/0x4007/codex-remote-watchdog/README.md
+
+[Service]
+Type=oneshot
+# Re-parse unit files only. This does not start, stop, restart, or signal any
+# service, so an in-flight watchdog cycle is unaffected.
+ExecStart=/usr/bin/systemctl --user daemon-reload
+TimeoutStartSec=30

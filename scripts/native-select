@@ -1,0 +1,37 @@
+#!/bin/sh
+set -eu
+if [ "$#" -ne 5 ]; then
+  echo "usage: native-select HOME SHA POLICY_SHA256 TARGET EXPECTED_CURRENT|-" >&2
+  exit 64
+fi
+home=$1
+sha=$2
+policy=$3
+target=$4
+expected=$5
+[ "${#sha}" -eq 40 ] || exit 64
+[ "${#policy}" -eq 64 ] || exit 64
+base="$home/.local/lib/codex-remote-watchdog"
+release="$base/releases/$sha/$target"
+ops=${WATCHDOG_NATIVE_OPS:-$base/tools/watchdog-native-ops}
+case "$ops" in
+  "$home"/.local/lib/codex-remote-watchdog/current/*|"$home"/.local/lib/codex-remote-watchdog/releases/*)
+    echo "refusing to execute a selected/candidate release binary as the verifier" >&2
+    exit 66
+    ;;
+esac
+[ -x "$ops" ] || {
+  echo "independent verified watchdog-native-ops is required (set WATCHDOG_NATIVE_OPS)" >&2
+  echo "the candidate release binary is never executed before compatibility/trust is established" >&2
+  exit 66
+}
+"$ops" verify "$home" "$sha" "$policy" "$target" >/dev/null
+case "$expected" in
+  -|none) expected_arg=- ;;
+  *) expected_arg=$expected ;;
+esac
+current="$base/current"
+if [ ! -e "$current" ]; then
+  echo "initial-native-selection: no previous native selector; rollback requires the recorded legacy recipe" >&2
+fi
+"$ops" select "$home" "$sha" "$policy" "$target" "$expected_arg" "$policy"

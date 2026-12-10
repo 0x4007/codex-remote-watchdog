@@ -1,0 +1,159 @@
+#!/bin/sh
+set -eu
+if [ "$#" -ne 3 ]; then
+  echo "usage: native-build-linux SOURCE_ROOT BUILD_ROOT STAGE_DIR" >&2
+  exit 64
+fi
+source_root=$1
+build_root=$2
+stage=$3
+[ -d "$source_root/native" ] || { echo "source root has no native directory" >&2; exit 66; }
+source_root=$(CDPATH= cd -- "$source_root" && pwd -P)
+case "$build_root" in
+  /*) ;;
+  *) echo "BUILD_ROOT must be absolute" >&2; exit 64 ;;
+esac
+[ "$build_root" != "/" ] || { echo "BUILD_ROOT cannot be /" >&2; exit 64; }
+[ "$build_root" != "$HOME" ] || { echo "BUILD_ROOT cannot be HOME" >&2; exit 64; }
+case "/$build_root/" in
+  *"/.cargo/"*|*"/.rustup/"*|*"/.cache/"*) echo "BUILD_ROOT must not be a global tool/cache directory" >&2; exit 64 ;;
+esac
+case "$stage" in
+  "$build_root"/*) ;;
+  *) echo "STAGE_DIR must be beneath BUILD_ROOT" >&2; exit 64 ;;
+esac
+[ ! -e "$stage" ] || { echo "STAGE_DIR already exists" >&2; exit 65; }
+[ "$(uname -s)" = "Darwin" ] || { echo "this proven route runs only on the existing macOS builder" >&2; exit 69; }
+[ "$(uname -m)" = "arm64" ] || { echo "this proven route requires an arm64 macOS builder" >&2; exit 69; }
+
+rustc_bin=${RUSTC_BIN:-$(command -v rustc || true)}
+cargo_bin=${CARGO_BIN:-$(command -v cargo || true)}
+zig_bin=${ZIG_BIN:-$(command -v zig || true)}
+if [ -z "$zig_bin" ] && [ -x /opt/homebrew/Cellar/zig/0.16.0_1/bin/zig ]; then
+  zig_bin=/opt/homebrew/Cellar/zig/0.16.0_1/bin/zig
+fi
+for tool in "$rustc_bin" "$cargo_bin" "$zig_bin"; do
+  [ -n "$tool" ] && [ -x "$tool" ] || { echo "required tool is missing: $tool" >&2; exit 66; }
+done
+case "$zig_bin" in *"'"*|*"
+"*) echo "ZIG_BIN contains unsupported characters" >&2; exit 64 ;; esac
+
+rustc_version=$("$rustc_bin" --version)
+cargo_version=$("$cargo_bin" --version)
+zig_version=$("$zig_bin" version)
+case "$rustc_version" in "rustc 1.86.0 "*) ;; *) echo "rustc 1.86.0 is required: $rustc_version" >&2; exit 66 ;; esac
+case "$cargo_version" in "cargo 1.86.0 "*) ;; *) echo "cargo 1.86.0 is required: $cargo_version" >&2; exit 66 ;; esac
+[ "$zig_version" = "0.16.0" ] || { echo "zig 0.16.0 is required: $zig_version" >&2; exit 66; }
+host=$("$rustc_bin" -vV | sed -n 's/^host: //p')
+[ "$host" = "aarch64-apple-darwin" ] || { echo "rustc host must be aarch64-apple-darwin: $host" >&2; exit 66; }
+target_libdir=$("$rustc_bin" --print target-libdir --target aarch64-unknown-linux-gnu)
+[ -d "$target_libdir" ] || { echo "aarch64-unknown-linux-gnu Rust std is absent" >&2; exit 66; }
+ls "$target_libdir"/libstd-*.rlib >/dev/null 2>&1 || { echo "Linux GNU std archive is absent" >&2; exit 66; }
+
+[ -f "$source_root/native/Cargo.toml" ] || { echo "native/Cargo.toml is missing" >&2; exit 66; }
+[ -f "$source_root/native/Cargo.lock" ] || { echo "native/Cargo.lock is missing" >&2; exit 66; }
+[ -f "$source_root/scripts/native-cycle" ] || { echo "scripts/native-cycle is missing" >&2; exit 66; }
+[ -d "$source_root/native/policies" ] || { echo "native/policies is missing" >&2; exit 66; }
+[ -s "$source_root/native/ops/gateway-repair-bridge.mjs" ] || {
+  echo "native/ops/gateway-repair-bridge.mjs is missing; final release needs the pinned bridge" >&2
+  exit 66
+}
+
+mkdir -p "$build_root"/bin "$build_root"/cargo-home "$build_root"/target "$build_root"/tmp \
+  "$build_root"/zig-global-cache "$build_root"/zig-local-cache "$stage"
+if [ -n "${CARGO_CACHE_SOURCE:-}" ]; then
+  [ -d "$CARGO_CACHE_SOURCE" ] || { echo "CARGO_CACHE_SOURCE is missing" >&2; exit 66; }
+  cp -R "$CARGO_CACHE_SOURCE/." "$build_root/cargo-home/"
+fi
+[ -d "$build_root/cargo-home/registry" ] || {
+  echo "task-local Cargo cache is empty; set CARGO_CACHE_SOURCE to an immutable prepared cache" >&2
+  exit 66
+}
+
+cc_wrapper=$build_root/bin/zig-cc
+ar_wrapper=$build_root/bin/zig-ar
+cat > "$cc_wrapper" <<EOF
+#!/bin/bash
+args=()
+for arg in "\$@"; do
+  case "\$arg" in
+    --target=aarch64-unknown-linux-gnu) args+=(--target=aarch64-linux-gnu.2.36) ;;
+    *) args+=("\$arg") ;;
+  esac
+done
+exec '$zig_bin' cc -target aarch64-linux-gnu.2.36 "\${args[@]}"
+EOF
+cat > "$ar_wrapper" <<EOF
+#!/bin/sh
+exec '$zig_bin' ar "\$@"
+EOF
+chmod 0555 "$cc_wrapper" "$ar_wrapper"
+
+sha256_file() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  else
+    shasum -a 256 "$1" | awk '{print $1}'
+  fi
+}
+rustc_hash=$(sha256_file "$rustc_bin")
+cargo_hash=$(sha256_file "$cargo_bin")
+zig_hash=$(sha256_file "$zig_bin")
+cc_hash=$(sha256_file "$cc_wrapper")
+ar_hash=$(sha256_file "$ar_wrapper")
+lock_hash=$(sha256_file "$source_root/native/Cargo.lock")
+provenance=$build_root/build-provenance.txt
+{
+  echo "target=aarch64-unknown-linux-gnu"
+  echo "zig_target=aarch64-linux-gnu.2.36"
+  echo "host=$host"
+  echo "rustc=$rustc_version"
+  echo "rustc_sha256=$rustc_hash"
+  echo "cargo=$cargo_version"
+  echo "cargo_sha256=$cargo_hash"
+  echo "zig=$zig_version"
+  echo "zig_sha256=$zig_hash"
+  echo "cc_wrapper_sha256=$cc_hash"
+  echo "ar_wrapper_sha256=$ar_hash"
+  echo "cargo_lock_sha256=$lock_hash"
+} > "$provenance"
+
+/usr/bin/env -i \
+  PATH=/usr/bin:/bin \
+  RUSTC="$rustc_bin" \
+  CARGO_HOME="$build_root/cargo-home" \
+  CARGO_TARGET_DIR="$build_root/target" \
+  TMPDIR="$build_root/tmp" \
+  CARGO_INCREMENTAL=0 \
+  ZIG_GLOBAL_CACHE_DIR="$build_root/zig-global-cache" \
+  ZIG_LOCAL_CACHE_DIR="$build_root/zig-local-cache" \
+  CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER="$cc_wrapper" \
+  CC_aarch64_unknown_linux_gnu="$cc_wrapper" \
+  AR_aarch64_unknown_linux_gnu="$ar_wrapper" \
+  "$cargo_bin" build --locked --offline --release --jobs 1 \
+    --manifest-path "$source_root/native/Cargo.toml" --bins \
+    --target aarch64-unknown-linux-gnu
+
+release_dir=$build_root/target/aarch64-unknown-linux-gnu/release
+for file in run-controller run-helper watchdog-native-ops; do
+  [ -f "$release_dir/$file" ] || { echo "build did not produce $file" >&2; exit 70; }
+  cp "$release_dir/$file" "$stage/$file"
+  chmod 0755 "$stage/$file"
+done
+if [ -f "$release_dir/watchdog-platform-canary" ]; then
+  cp "$release_dir/watchdog-platform-canary" "$stage/watchdog-platform-canary"
+  chmod 0755 "$stage/watchdog-platform-canary"
+fi
+cp "$source_root/scripts/native-cycle" "$stage/native-cycle"
+chmod 0755 "$stage/native-cycle"
+cp -R "$source_root/native/policies" "$stage/policies"
+chmod -R a-w "$stage/policies"
+mkdir -p "$stage/ops"
+cp "$source_root/native/ops/gateway-repair-bridge.mjs" "$stage/ops/gateway-repair-bridge.mjs"
+chmod 0444 "$stage/ops/gateway-repair-bridge.mjs"
+
+printf '%s\n' "$rustc_version" > "$stage/rustc-version"
+printf 'zig %s sha256:%s\n' "$zig_version" "$zig_hash" > "$stage/compiler-identity"
+printf 'zig cc -target aarch64-linux-gnu.2.36 sha256:%s cc-wrapper:%s ar-wrapper:%s\n' "$zig_hash" "$cc_hash" "$ar_hash" > "$stage/linker-identity"
+cp "$provenance" "$stage/build-provenance.txt"
+printf '%s\n' "$stage"

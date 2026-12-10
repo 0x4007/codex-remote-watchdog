@@ -1,0 +1,32 @@
+#!/bin/sh
+set -eu
+if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
+  echo "usage: native-rollback HOME EXPECTED_CURRENT|- [POLICY_SHA256]" >&2
+  exit 64
+fi
+home=$1
+expected=$2
+policy=${3:-}
+base="$home/.local/lib/codex-remote-watchdog"
+ops=${WATCHDOG_NATIVE_OPS:-$base/tools/watchdog-native-ops}
+case "$ops" in
+  "$home"/.local/lib/codex-remote-watchdog/current/*|"$home"/.local/lib/codex-remote-watchdog/releases/*)
+    echo "refusing to execute a selected/candidate release binary as the verifier" >&2
+    exit 66
+    ;;
+esac
+[ -x "$ops" ] || {
+  echo "independent verified watchdog-native-ops is required (set WATCHDOG_NATIVE_OPS)" >&2
+  echo "rollback never executes current/watchdog-native-ops" >&2
+  exit 66
+}
+[ -L "$base/previous" ] || {
+  echo "initial-native-selection: no previous native release exists" >&2
+  echo "use the recorded legacy TypeScript/helper rollback recipe; native rollback is unavailable" >&2
+  exit 69
+}
+if [ -n "$policy" ]; then
+  "$ops" rollback "$home" "$expected" "$policy"
+else
+  "$ops" rollback "$home" "$expected"
+fi

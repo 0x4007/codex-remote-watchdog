@@ -1,0 +1,88 @@
+#!/bin/sh
+set -eu
+if [ "$#" -ne 5 ]; then
+  echo "usage: native-package SOURCE_SHA TREE_SHA TARGET STAGE_DIR OUTPUT_ROOT" >&2
+  exit 64
+fi
+source_sha=$1
+tree_sha=$2
+target=$3
+stage=$4
+output=$5
+case "$source_sha" in *[!0-9a-f]*) echo "source SHA must be lowercase hex" >&2; exit 64 ;; esac
+case "$tree_sha" in *[!0-9a-f]*) echo "tree SHA must be lowercase hex" >&2; exit 64 ;; esac
+[ "${#source_sha}" -eq 40 ] || { echo "source SHA must be 40 lowercase hex" >&2; exit 64; }
+[ "${#tree_sha}" -eq 40 ] || { echo "tree SHA must be 40 lowercase hex" >&2; exit 64; }
+case "$target" in linux-arm64|macos-arm64) ;; *) echo "unsupported target" >&2; exit 64 ;; esac
+
+required="run-controller run-helper watchdog-native-ops native-cycle"
+for file in $required; do
+  [ -f "$stage/$file" ] || { echo "missing prebuilt $file" >&2; exit 66; }
+done
+[ -d "$stage/policies" ] || { echo "missing policy directory" >&2; exit 66; }
+[ -s "$stage/ops/gateway-repair-bridge.mjs" ] || {
+  echo "missing pinned ops/gateway-repair-bridge.mjs" >&2
+  exit 66
+}
+for identity in rustc-version compiler-identity linker-identity; do
+  [ -s "$stage/$identity" ] || { echo "missing stage/$identity; refusing to invent build provenance" >&2; exit 66; }
+done
+
+# Packaging must not execute the candidate release binary to decide whether the
+# candidate is trustworthy. An operator may supply a host-native verifier with
+# OPS_BIN; otherwise the stage tool is used only by the builder that produced it.
+ops=${OPS_BIN:-$stage/watchdog-native-ops}
+[ -x "$ops" ] || { echo "independent host verifier is unavailable" >&2; exit 66; }
+for file in run-controller run-helper watchdog-native-ops; do
+  "$ops" abi "$stage/$file" "$target" >/dev/null || {
+    echo "binary ABI does not match $target: $file" >&2
+    exit 66
+  }
+done
+if [ -f "$stage/watchdog-platform-canary" ]; then
+  "$ops" abi "$stage/watchdog-platform-canary" "$target" >/dev/null || {
+    echo "binary ABI does not match $target: watchdog-platform-canary" >&2
+    exit 66
+  }
+fi
+
+[ "${output##*/}" = "$target" ] || { echo "output must end with the target/platform directory" >&2; exit 64; }
+output_parent=${output%/*}
+[ "${output_parent##*/}" = "$source_sha" ] || { echo "output parent must be the full source SHA" >&2; exit 64; }
+[ ! -e "$output" ] || { echo "output already exists; immutable packaging refuses overwrite" >&2; exit 65; }
+mkdir -p "$output"
+for file in run-controller run-helper watchdog-native-ops native-cycle; do
+  cp "$stage/$file" "$output/$file"
+  chmod 0755 "$output/$file"
+done
+if [ -f "$stage/watchdog-platform-canary" ]; then
+  cp "$stage/watchdog-platform-canary" "$output/watchdog-platform-canary"
+  chmod 0755 "$output/watchdog-platform-canary"
+fi
+cp -R "$stage/policies" "$output/policies"
+mkdir -p "$output/ops"
+cp "$stage/ops/gateway-repair-bridge.mjs" "$output/ops/gateway-repair-bridge.mjs"
+chmod -R a-w "$output/policies"
+chmod 0444 "$output/ops/gateway-repair-bridge.mjs"
+
+rustc_identity=$(cat "$stage/rustc-version")
+compiler_identity=$(cat "$stage/compiler-identity")
+linker_identity=$(cat "$stage/linker-identity")
+[ -n "$rustc_identity" ] && [ -n "$compiler_identity" ] && [ -n "$linker_identity" ] || {
+  echo "empty build provenance" >&2
+  exit 66
+}
+repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+lock_path=$repo_root/native/Cargo.lock
+if command -v sha256sum >/dev/null 2>&1; then
+  lock_hash=$(sha256sum "$lock_path" | awk '{print $1}')
+else
+  lock_hash=$(shasum -a 256 "$lock_path" | awk '{print $1}')
+fi
+"$ops" manifest "$output" "$source_sha" "$tree_sha" "$rustc_identity" "$compiler_identity" "$linker_identity" "$lock_hash" "$target" >/dev/null
+chmod 0444 "$output/.release.json"
+for file in run-controller run-helper watchdog-native-ops; do
+  chmod 0555 "$output/$file"
+done
+[ ! -f "$output/watchdog-platform-canary" ] || chmod 0555 "$output/watchdog-platform-canary"
+printf '%s\n' "$output"

@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+# Verify the exact staged release and run the platform canary. This script is
+# deliberately not a service/deployment command and never falls back unwrapped.
+if [ "$#" -lt 4 ] || [ "$#" -gt 5 ]; then
+  echo "usage: native-verify-grants HOME SHA POLICY_SHA256 TARGET [CANARY]" >&2
+  exit 64
+fi
+home=$1
+sha=$2
+policy=$3
+target=$4
+canary=${5:-}
+release="$home/.local/lib/codex-remote-watchdog/releases/$sha/$target"
+ops="$release/watchdog-native-ops"
+[ -x "$ops" ] || { echo "release ops binary is unavailable" >&2; exit 66; }
+"$ops" verify "$home" "$sha" "$policy" "$target" >/dev/null
+if [ -n "$canary" ]; then
+  exec "$canary"
+fi
+echo "release verified; platform canary path not selected"

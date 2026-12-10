@@ -1,0 +1,14 @@
+[Unit]
+Description=Run the Codex remote watchdog every five minutes
+
+[Timer]
+# Wall-clock aligned five-minute ticks. Per-host due timestamps inside the
+# controller decide whether the VPS (300 s) or Mac (3600 s) leg actually runs,
+# so this timer only bounds how often a due check can be admitted.
+OnCalendar=*:0/5
+AccuracySec=15s
+Persistent=false
+Unit=codex-remote-watchdog.service
+
+[Install]
+WantedBy=timers.target

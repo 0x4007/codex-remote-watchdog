@@ -1,0 +1,409 @@
+#!/usr/bin/env python3
+"""Measure the watchdog's typed repair model against labelled repair cases.
+
+Offline by default: this validates the fixture and submits no inference.
+Pass --live --route gateway to submit the benchmark through the Ubiquity AI
+gateway's /v1/decisions route, which is the watchdog's production route. The
+gateway credential is UOS_AI_TOKEN from the environment and is never printed or
+persisted. Pass --live --route openrouter only to reproduce the retired direct
+OpenRouter measurement. Fixed-rule controls are not sent to a model; a native
+test asserts they match rule_action() and that every model case is genuinely
+open.
+"""
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import json
+import math
+import os
+import statistics
+import sys
+import time
+import urllib.error
+import urllib.request
+from collections import defaultdict
+from pathlib import Path
+
+GATEWAY_ENDPOINT = "https://ai.ubq.fi/v1/decisions"
+OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/systemone"
+DEFAULT_ROUTE = "gateway"
+BASELINE_MODEL = "~typesafe/jev-latest"
+FIXTURE = Path(__file__).resolve().parents[1] / "native/tests/fixtures/repair-decision-cases.json"
+ACTIONS = {
+    "host_repair_pool",
+    "host_restart_daemon",
+    "host_adopt_credential",
+    "host_ensure_config",
+    "host_recover",
+    "needs_human",
+}
+LIVE_ACTIONS = {"host_restart_daemon", "host_adopt_credential", "host_recover", "needs_human"}
+
+
+def load_fixture(path: Path) -> dict:
+    fixture = json.loads(path.read_text())
+    if fixture.get("schema") != 1:
+        raise ValueError("unsupported fixture schema")
+    cases = fixture.get("cases") or []
+    if len(cases) < 40:
+        raise ValueError("fixture must contain at least 40 cases")
+    if len({case["id"] for case in cases}) != len(cases):
+        raise ValueError("case ids must be unique")
+    if len(fixture.get("candidates") or []) < 1:
+        raise ValueError("fixture must name at least one candidate")
+    if len({candidate["model"] for candidate in fixture["candidates"]}) != len(fixture["candidates"]):
+        raise ValueError("candidate models must be unique")
+    criteria = fixture.get("criteria") or {}
+    if set(criteria) != LIVE_ACTIONS:
+        raise ValueError("canonical criteria must contain exactly the four live options")
+    for case in cases:
+        if case.get("expected") not in ACTIONS:
+            raise ValueError(f"unknown expected action in {case['id']}")
+        if case.get("kind") == "fixed_rule":
+            if case.get("decision_set"):
+                raise ValueError(f"fixed rule case cannot be in decision_set: {case['id']}")
+            continue
+        if case.get("kind") != "model":
+            raise ValueError(f"unknown case kind in {case['id']}")
+        if case.get("reason") != "relay=errored":
+            raise ValueError(f"model case is not the open reason: {case['id']}")
+        if set(case.get("criteria_order") or []) != LIVE_ACTIONS:
+            raise ValueError(f"criteria order must cover each live option once: {case['id']}")
+        if case.get("criteria_profile") not in {"canonical", "renamed"}:
+            raise ValueError(f"unknown criteria profile in {case['id']}")
+    model_cases = [case for case in cases if case["kind"] == "model"]
+    decision_cases = [case for case in model_cases if case["decision_set"]]
+    if len(model_cases) < 40:
+        raise ValueError("fixture must contain at least 40 model cases")
+    return fixture
+
+
+def p95(values: list[float]) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(0.95 * len(ordered)) - 1)]
+
+
+def state_text(case: dict) -> str:
+    lines = [
+        "Codex remote watchdog: a monitored host has a fault the watchdog cannot fix by rule.",
+        f"Host: {case['host']}",
+        f"Recorded reason: {case['reason']}",
+        f"remoteControl status: {case['relay_status']}",
+    ]
+    if case["stale"] is not None:
+        lines.append(f"daemon credential stale: {str(case['stale']).lower()}")
+    if case["app"] is not None:
+        lines.append(f"app-server version: {case['app']}")
+    if case["cli"] is not None:
+        lines.append(f"codex CLI version: {case['cli']}")
+    if case["pool"] is not None:
+        lines.append(f"gateway pool state: {case['pool']}")
+    lines.append(f"recovery attempts already made: {case['recovery_attempts']}")
+    if case["log"] is not None:
+        lines.append(f"daemon log tail: {case['log']}")
+    return "\n".join(lines)
+
+
+def request_body(fixture: dict, case: dict, model: str, route: str = "gateway") -> dict:
+    criteria = fixture["criteria"]
+    if case["criteria_profile"] == "renamed":
+        criteria = fixture["criteria_renamed"]
+    return {
+        # Both routes receive the exact production shape: the controller sends
+        # build_repair_state() as a plain string.
+        "state": state_text(case),
+        "model": model,
+        "questions": {
+            "repair_action": {
+                "type": "choice",
+                "instructions": fixture["instructions"],
+                "criteria": {action: criteria[action] for action in case["criteria_order"]},
+            }
+        },
+    }
+
+
+def call(args: tuple[dict, str, int, dict, str, str], key: str, timeout: float) -> dict:
+    fixture, model, repetition, case, endpoint, route = args
+    body = request_body(fixture, case, model, route)
+    started = time.monotonic()
+    status = None
+    raw = b""
+    error = None
+    attempts = 0
+    for attempt in range(3):
+        attempts += 1
+        request = urllib.request.Request(
+            endpoint,
+            data=json.dumps(body).encode(),
+            method="POST",
+            headers={"Authorization": "Bearer " + key, "Content-Type": "application/json", "User-Agent": "codex-remote-watchdog-eval/1"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                status = response.status
+                raw = response.read()
+            break
+        except urllib.error.HTTPError as exc:
+            status = exc.code
+            raw = exc.read()
+            if status == 429 and attempt < 2:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            break
+        except Exception as exc:  # noqa: BLE001 - record the class, never the request
+            error = f"{type(exc).__name__}: {exc}"
+            if attempt < 2:
+                time.sleep(0.5 * (attempt + 1))
+                continue
+            break
+    latency_ms = (time.monotonic() - started) * 1000
+    decoded = {}
+    try:
+        decoded = json.loads(raw) if raw else {}
+    except Exception:
+        pass
+    answer = ((decoded.get("answers") or {}).get("repair_action") or {})
+    choice = answer.get("choice")
+    confidence = answer.get("confidence")
+    usage = decoded.get("usage") or {}
+    error_object = decoded.get("error")
+    if isinstance(error_object, dict):
+        error = error_object.get("message") or error
+    elif error_object:
+        error = str(error_object)
+    if status is not None and not 200 <= status < 300:
+        error = error or f"HTTP {status}"
+    parse_error = None
+    if 200 <= (status or 0) < 300 and (
+        not isinstance(choice, str) or not isinstance(confidence, (int, float))
+    ):
+        parse_error = "invalid_answer"
+    return {
+        "model": model,
+        "rep": repetition,
+        "case": case["id"],
+        "scenario": case["id"].split("--", 1)[0],
+        "variant": case["variant"],
+        "decision_set": bool(case["decision_set"]),
+        "expected": case["expected"],
+        "status": status,
+        "choice": choice,
+        "confidence": confidence,
+        "latency_ms": latency_ms,
+        "cost": usage.get("cost"),
+        "input_tokens": usage.get("input_tokens"),
+        "resolved_model": decoded.get("model"),
+        "provider": decoded.get("provider"),
+        "error": error,
+        "parse_error": parse_error,
+        "attempts": attempts,
+    }
+
+
+def metric(rows: list[dict], threshold: float) -> dict:
+    valid = [
+        row
+        for row in rows
+        if row.get("choice") is not None and isinstance(row.get("confidence"), (int, float))
+    ]
+    errors = [
+        row
+        for row in rows
+        if row.get("status") is None
+        or not 200 <= row["status"] < 300
+        or row.get("parse_error")
+    ]
+    correct = [row for row in valid if row["choice"] == row["expected"]]
+    wrong = [row for row in valid if row["choice"] != row["expected"]]
+    wrong_confident = [row for row in wrong if row["confidence"] >= threshold]
+    abstain = [row for row in valid if row["confidence"] < threshold]
+    acted_correct = [row for row in correct if row["confidence"] >= threshold]
+    latencies = [row["latency_ms"] for row in rows if row.get("status") is not None]
+    costs = [row["cost"] for row in valid if isinstance(row.get("cost"), (int, float))]
+    per_case = defaultdict(set)
+    per_scenario = defaultdict(set)
+    for row in valid:
+        per_case[row["case"]].add(row["choice"])
+        per_scenario[row["scenario"]].add(row["choice"])
+    return {
+        "requests": len(rows),
+        "valid": len(valid),
+        "errors": len(errors),
+        "correct": len(correct),
+        "wrong": len(wrong),
+        "wrong_confident": len(wrong_confident),
+        "abstain": len(abstain),
+        "acted_correct": len(acted_correct),
+        "accuracy": len(correct) / len(valid) if valid else None,
+        "acted_accuracy": len(acted_correct) / len(valid) if valid else None,
+        "unstable_repetition_cases": sum(len(choices) > 1 for choices in per_case.values()),
+        "unstable_variant_scenarios": sum(len(choices) > 1 for choices in per_scenario.values()),
+        "median_ms": statistics.median(latencies) if latencies else None,
+        "p95_ms": p95(latencies),
+        "total_cost_usd": sum(costs),
+        "mean_cost_usd": sum(costs) / len(costs) if costs else None,
+        "yearly_cost_at_17520": (sum(costs) / len(costs) * 17520) if costs else None,
+    }
+
+
+def summary(rows: list[dict], fixture: dict) -> dict:
+    threshold = fixture["confidence_threshold"]
+    result = {}
+    for candidate in fixture["candidates"]:
+        model = candidate["model"]
+        model_rows = [row for row in rows if row["model"] == model]
+        decision_rows = [row for row in model_rows if row["decision_set"]]
+        stress_rows = [row for row in model_rows if not row["decision_set"]]
+        result[model] = {
+            "candidate": candidate,
+            "decision": metric(decision_rows, threshold),
+            "stress": metric(stress_rows, threshold),
+            "all": metric(model_rows, threshold),
+        }
+    baseline = result.get(BASELINE_MODEL, {}).get("decision", {})
+    baseline_errors = baseline.get("errors")
+    eligible = []
+    for model, entry in result.items():
+        decision = entry["decision"]
+        if decision["valid"] == 0:
+            continue
+        if decision["wrong_confident"] != 0:
+            continue
+        if baseline_errors is not None and decision["errors"] > baseline_errors:
+            continue
+        if decision["unstable_repetition_cases"] or decision["unstable_variant_scenarios"]:
+            continue
+        eligible.append((decision["mean_cost_usd"] or 0.0, -decision["acted_correct"], -decision["accuracy"], model))
+    result["decision"] = {
+        "baseline": BASELINE_MODEL,
+        "eligible": [item[3] for item in sorted(eligible)],
+        "recommended": sorted(eligible)[0][3] if eligible else None,
+        "rule": fixture["decision_rule"],
+    }
+    return result
+
+
+def print_table(report: dict, key: str) -> None:
+    print(f"\n{key} set")
+    print(
+        "model\taa_index\tcorrect\twrong_confident\tabstain\tacted_correct\tmedian_ms\tp95_ms\tcost/request\tcost/year\terrors\tstable"
+    )
+    for model, entry in report.items():
+        if model == "decision":
+            continue
+        data = entry[key]
+        stable = data["unstable_repetition_cases"] == 0 and data["unstable_variant_scenarios"] == 0
+        print(
+            "\t".join(
+                [
+                    model,
+                    str(entry["candidate"].get("aa_index", "")),
+                    f"{data['correct']}/{data['valid']}",
+                    str(data["wrong_confident"]),
+                    str(data["abstain"]),
+                    str(data["acted_correct"]),
+                    f"{data['median_ms']:.1f}" if data["median_ms"] is not None else "n/a",
+                    f"{data['p95_ms']:.1f}" if data["p95_ms"] is not None else "n/a",
+                    f"{data['mean_cost_usd']:.8f}" if data["mean_cost_usd"] is not None else "n/a",
+                    f"{data['yearly_cost_at_17520']:.4f}" if data["yearly_cost_at_17520"] is not None else "n/a",
+                    str(data["errors"]),
+                    str(stable),
+                ]
+            )
+        )
+    decision = report["decision"]
+    print(f"recommended={decision['recommended']} eligible={','.join(decision['eligible']) or 'none'}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fixture", type=Path, default=FIXTURE)
+    parser.add_argument("--live", action="store_true", help="submit inference; this is the only live mode")
+    parser.add_argument("--route", choices=["gateway", "openrouter"], default=DEFAULT_ROUTE,
+                        help="live inference route; gateway is the production route")
+    parser.add_argument("--endpoint", help="override the live endpoint (testing only)")
+    parser.add_argument("--models", help="comma-separated candidate override")
+    parser.add_argument("--repetitions", type=int, default=3)
+    parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--timeout", type=float, default=45.0)
+    parser.add_argument("--output", type=Path, help="optional path for the raw JSONL results")
+    args = parser.parse_args()
+    fixture = load_fixture(args.fixture)
+    model_cases = [case for case in fixture["cases"] if case["kind"] == "model"]
+    decision_cases = [case for case in model_cases if case["decision_set"]]
+    print(
+        f"fixture={args.fixture} cases={len(fixture['cases'])} "
+        f"model_cases={len(model_cases)} decision_cases={len(decision_cases)} "
+        f"stress_cases={len(model_cases) - len(decision_cases)} "
+        f"fixed_rule_cases={len(fixture['cases']) - len(model_cases)} "
+        f"candidates={len(fixture['candidates'])}"
+    )
+    if not args.live:
+        print("offline validation ok; no inference submitted (pass --live to run the benchmark)")
+        return 0
+    if args.route == "gateway":
+        key = os.environ.get("UOS_AI_TOKEN")
+        endpoint = args.endpoint or GATEWAY_ENDPOINT
+        if not key:
+            print("gateway live mode requires UOS_AI_TOKEN", file=sys.stderr)
+            return 2
+    else:
+        key = os.environ.get("OPENROUTER_API_KEY")
+        endpoint = args.endpoint or OPENROUTER_ENDPOINT
+        if not key:
+            print("openrouter live mode requires OPENROUTER_API_KEY", file=sys.stderr)
+            return 2
+    if args.repetitions < 1:
+        print("--repetitions must be positive", file=sys.stderr)
+        return 2
+    if args.workers < 1:
+        print("--workers must be positive", file=sys.stderr)
+        return 2
+    model_names = [candidate["model"] for candidate in fixture["candidates"]]
+    if args.models:
+        model_names = [value.strip() for value in args.models.split(",") if value.strip()]
+        known = {candidate["model"] for candidate in fixture["candidates"]}
+        unknown = [model for model in model_names if model not in known]
+        if unknown:
+            print("unknown models: " + ", ".join(unknown), file=sys.stderr)
+            return 2
+    work = [
+        (fixture, model, repetition, case, endpoint, args.route)
+        for model in model_names
+        for repetition in range(args.repetitions)
+        for case in model_cases
+    ]
+    started = time.monotonic()
+    rows = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
+        for index, row in enumerate(pool.map(lambda item: call(item, key, args.timeout), work), 1):
+            rows.append(row)
+            if index % 100 == 0:
+                print(f"progress {index}/{len(work)} elapsed={time.monotonic() - started:.0f}s", file=sys.stderr)
+    for model in model_names:
+        model_rows = [row for row in rows if row["model"] == model]
+        invalid = [row for row in model_rows if row.get("status") is None or not 200 <= (row.get("status") or 0) < 300]
+        if invalid:
+            counts = defaultdict(int)
+            samples = {}
+            for row in invalid:
+                key = str(row.get("status"))
+                counts[key] += 1
+                samples.setdefault(key, row.get("error") or "")
+            print(f"invalid_requests model={model} " + " ".join(f"status={k} n={v} first_error={samples[k]!r}" for k, v in sorted(counts.items())), file=sys.stderr)
+    report = summary(rows, fixture)
+    if args.output:
+        args.output.write_text("\n".join(json.dumps(row, sort_keys=True) for row in rows) + "\n")
+    print_table(report, "decision")
+    print_table(report, "stress")
+    print(f"calls={len(rows)} elapsed={time.monotonic() - started:.1f}s")
+    print("summary_json=" + json.dumps(report, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

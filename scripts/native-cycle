@@ -1,0 +1,31 @@
+#!/bin/sh
+set -eu
+# One fixed resource-wrapper invocation. safepi remains outermost; the payload
+# re-enters a sibling user scope with the existing job policy. No argument is
+# accepted and no fallback runs outside the scope.
+self=$0
+case "$self" in
+  /*) ;;
+  *) echo "native-cycle requires an absolute installed path" >&2; exit 78 ;;
+esac
+release_dir=$(CDPATH= cd -- "$(dirname -- "$self")" && pwd -P)
+controller="$release_dir/run-controller"
+[ -x "$controller" ] || { echo "pinned controller is unavailable" >&2; exit 78; }
+unit="codex-watchdog-cycle-$$"
+set +e
+/usr/bin/systemd-run --user --scope \
+  --unit="$unit" \
+  -p MemoryHigh=96M -p MemoryMax=160M -p MemorySwapMax=64M \
+  -p CPUQuota=25% -p IOWeight=100 -p TasksMax=64 \
+  -p RuntimeMaxSec=240s -p TimeoutStopSec=30s \
+  -- "$controller"
+code=$?
+set -e
+# Read-only post-run account of the exact invocation scope. Missing properties
+# are printed as unavailable by systemctl rather than inferred from the unit.
+/usr/bin/systemctl --user show "$unit" \
+  -p ActiveState -p Result -p MemoryHigh -p MemoryMax -p MemorySwapMax \
+  -p MemoryCurrent -p MemoryPeak -p MemorySwapCurrent \
+  -p CPUQuotaPerSecUSec -p CPUUsageNSec -p TasksMax -p TasksCurrent \
+  -p RuntimeMaxUSec -p TimeoutStopUSec || true
+exit "$code"

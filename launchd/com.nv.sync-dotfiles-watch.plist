@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.nv.sync-dotfiles-watch</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>/Users/nv/repos/0x4007/codex-remote-watchdog/source/sync-dotfiles-watch.sh</string>
+    </array>
+    <key>WatchPaths</key>
+    <array>
+        <string>/Users/nv/.profile</string>
+        <string>/Users/nv/.bashrc</string>
+        <string>/Users/nv/.bash</string>
+        <string>/Users/nv/.codex/AGENTS.md</string>
+        <string>/Users/nv/.codex/agents</string>
+        <string>/Users/nv/.codex/agents/assets</string>
+        <string>/Users/nv/.codex/agents/assets/test-evidence</string>
+        <string>/Users/nv/.codex/agents/assignments</string>
+        <string>/Users/nv/.codex/agents/references</string>
+        <string>/Users/nv/.codex/agents/references/ast-grep</string>
+        <string>/Users/nv/.codex/agents/references/config</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    </dict>
+    <key>Nice</key>
+    <integer>10</integer>
+    <key>ThrottleInterval</key>
+    <integer>30</integer>
+    <key>StandardOutPath</key>
+    <string>/Users/nv/repos/sync-dotfiles.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/nv/repos/sync-dotfiles.log</string>
+</dict>
+</plist>

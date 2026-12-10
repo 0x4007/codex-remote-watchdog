@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "fixtureRevision": 2,
+  "kind": "desired-fixes",
+  "status": "requirements-only-not-baseline-success",
+  "cases": [
+    {
+      "id": "fix.gateway-outage",
+      "operation": "scenario.gatewayOutage",
+      "input": {
+        "host": "vps",
+        "remote": "connected",
+        "gateway": "unavailable",
+        "deploymentGraceActive": false,
+        "cycles": 2,
+        "notifyTransport": "delivered"
+      },
+      "required": {
+        "overallStatus": "degraded",
+        "notificationsDelivered": 1,
+        "gatewayRestarts": 0,
+        "gatewayEvidenceVisible": true
+      }
+    },
+    {
+      "id": "fix.missing-listener-grant",
+      "operation": "scenario.missingListenerGrant",
+      "input": {
+        "host": "mac",
+        "listenerTool": "lsof",
+        "serviceReadGranted": false,
+        "listenerOtherwiseReachable": true
+      },
+      "required": {
+        "diagnosticNamesMissingCapability": "ServiceRead",
+        "missingEvidenceVisible": true,
+        "fabricatedHealthyListener": false,
+        "serviceMutations": 0
+      }
+    },
+    {
+      "id": "fix.notification-timeout",
+      "operation": "scenario.notificationTimeout",
+      "input": {
+        "issueKey": "fault:mac:gateway",
+        "transport": "never-settles",
+        "deadlineMs": 100,
+        "clock": "virtual"
+      },
+      "required": {
+        "settlesByDeadline": true,
+        "outcome": "failed",
+        "successfulDeliveryReceiptAdvanced": false,
+        "nextAttemptRetryable": true
+      }
+    },
+    {
+      "id": "fix.host-fault-cooldown",
+      "operation": "scenario.independentRepairCooldowns",
+      "input": {
+        "nowMs": 1800000000000,
+        "attempts": [
+          { "host": "vps", "fault": "helper-error" },
+          { "host": "mac", "fault": "helper-error" },
+          { "host": "vps", "fault": "relay-errored" },
+          { "host": "vps", "fault": "helper-error" }
+        ]
+      },
+      "required": {
+        "admittedAttempts": [true, true, true, false],
+        "legacyStateMigratedConservatively": true,
+        "successfulNotificationDedupPreserved": true
+      }
+    },
+    {
+      "id": "fix.share-pool-exception",
+      "operation": "scenario.shareThenPoolException",
+      "input": {
+        "consumer": "access-only",
+        "publicationReadback": "proven",
+        "consumerValidation": "valid",
+        "poolReconciliation": "throws"
+      },
+      "required": {
+        "shareOutcome": "applied",
+        "poolOutcome": "deferred",
+        "poolFailureSeparatelyObservable": true,
+        "sharingFailureInvented": false,
+        "credentialPublicationRolledBack": false
+      }
+    }
+  ]
+}

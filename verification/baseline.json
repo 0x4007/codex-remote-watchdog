@@ -1,0 +1,874 @@
+{
+  "schemaVersion": 1,
+  "kind": "baseline-parity",
+  "baseline": {
+    "commit": "8da63e284dad36eb4a8c5e4c283f60e05fcf83ae",
+    "tree": "34593076c3a802f9f26ccfc12214ff2f427b6e8c",
+    "clockMs": 1800000000000,
+    "modules": {
+      "watchdog/protocol.ts": "4db789a12438d74e101b9172fde7b043ee4c6fb16936d542e345b90b05957c1b",
+      "watchdog/controller.ts": "516299ce0e9661c3032fb8e0bcea2b3f281563a0f954283ed9ba59c927ddd75b",
+      "watchdog/notifier.ts": "740586661325247281c171b34e75eee8cf3494099426d6e4aedcf26fef8ad3ce",
+      "watchdog/notification_cooldown.ts": "a372ad31cd74ebc76ac7aea56f7a9c52032608adda984b5be1df8f11d1f50d5e",
+      "watchdog/shared_access.ts": "48c57871790ff7f8580a3f9bc11bbd38ed813ba619edd0034da9ffcd4600e451"
+    }
+  },
+  "cases": [
+    {
+      "id": "state.fresh",
+      "operation": "freshState",
+      "input": {
+        "nowMs": 1800000000000
+      },
+      "expected": {
+        "version": 1,
+        "updatedMs": 1800000000000,
+        "hosts": {
+          "vps": {
+            "nextDueMs": 1800000000000,
+            "lastCheckMs": null,
+            "lastStatus": "pending",
+            "relay": null,
+            "consecutiveFailures": 0,
+            "lastRecoveryMs": null,
+            "lastDaemonRestartMs": null,
+            "lastUpdateMs": null,
+            "installedVersion": null,
+            "gateway": null,
+            "gatewayFingerprint": null,
+            "gatewayAttemptMs": null,
+            "gatewayOutcome": null
+          },
+          "mac": {
+            "nextDueMs": 1800000000000,
+            "lastCheckMs": null,
+            "lastStatus": "pending",
+            "relay": null,
+            "consecutiveFailures": 0,
+            "lastRecoveryMs": null,
+            "lastDaemonRestartMs": null,
+            "lastUpdateMs": null,
+            "installedVersion": null,
+            "gateway": null,
+            "gatewayFingerprint": null,
+            "gatewayAttemptMs": null,
+            "gatewayOutcome": null
+          }
+        },
+        "pins": {},
+        "repairAgent": null,
+        "credentialAlerts": {},
+        "refreshAttempts": {},
+        "release": null
+      }
+    },
+    {
+      "id": "cadence.initial",
+      "operation": "dueHosts",
+      "input": {
+        "state": {
+          "version": 1,
+          "updatedMs": 1800000000000,
+          "hosts": {
+            "vps": {
+              "nextDueMs": 1800000000000,
+              "lastCheckMs": null,
+              "lastStatus": "pending",
+              "relay": null,
+              "consecutiveFailures": 0,
+              "lastRecoveryMs": null,
+              "lastDaemonRestartMs": null,
+              "lastUpdateMs": null,
+              "installedVersion": null,
+              "gateway": null,
+              "gatewayFingerprint": null,
+              "gatewayAttemptMs": null,
+              "gatewayOutcome": null
+            },
+            "mac": {
+              "nextDueMs": 1800000000000,
+              "lastCheckMs": null,
+              "lastStatus": "pending",
+              "relay": null,
+              "consecutiveFailures": 0,
+              "lastRecoveryMs": null,
+              "lastDaemonRestartMs": null,
+              "lastUpdateMs": null,
+              "installedVersion": null,
+              "gateway": null,
+              "gatewayFingerprint": null,
+              "gatewayAttemptMs": null,
+              "gatewayOutcome": null
+            }
+          },
+          "pins": {},
+          "repairAgent": null,
+          "credentialAlerts": {},
+          "refreshAttempts": {},
+          "release": null
+        },
+        "nowMs": 1800000000000
+      },
+      "expected": [
+        "vps",
+        "mac"
+      ]
+    },
+    {
+      "id": "cadence.elapsed",
+      "operation": "dueHosts",
+      "input": {
+        "state": {
+          "version": 1,
+          "updatedMs": 1800000000000,
+          "hosts": {
+            "vps": {
+              "nextDueMs": 1800000300000,
+              "lastCheckMs": 1799999700000,
+              "lastStatus": "pending",
+              "relay": null,
+              "consecutiveFailures": 0,
+              "lastRecoveryMs": null,
+              "lastDaemonRestartMs": null,
+              "lastUpdateMs": null,
+              "installedVersion": null,
+              "gateway": null,
+              "gatewayFingerprint": null,
+              "gatewayAttemptMs": null,
+              "gatewayOutcome": null
+            },
+            "mac": {
+              "nextDueMs": 1800000300000,
+              "lastCheckMs": null,
+              "lastStatus": "pending",
+              "relay": null,
+              "consecutiveFailures": 0,
+              "lastRecoveryMs": null,
+              "lastDaemonRestartMs": null,
+              "lastUpdateMs": null,
+              "installedVersion": null,
+              "gateway": null,
+              "gatewayFingerprint": null,
+              "gatewayAttemptMs": null,
+              "gatewayOutcome": null
+            }
+          },
+          "pins": {},
+          "repairAgent": null,
+          "credentialAlerts": {},
+          "refreshAttempts": {},
+          "release": null
+        },
+        "nowMs": 1800000000000
+      },
+      "expected": [
+        "vps"
+      ]
+    },
+    {
+      "id": "cadence.jitter",
+      "operation": "nextDueSlotMs",
+      "input": {
+        "intervalMs": 300000,
+        "admittedMs": 1799999999999,
+        "previousDueMs": 1799999700000
+      },
+      "expected": 1800000000000
+    },
+    {
+      "id": "cadence.backward-clock",
+      "operation": "nextDueSlotMs",
+      "input": {
+        "intervalMs": 300000,
+        "admittedMs": 1799999700000,
+        "previousDueMs": 1800000300000
+      },
+      "expected": 1800000600000
+    },
+    {
+      "id": "state.failure-advance",
+      "operation": "advanceHostState",
+      "input": {
+        "host": {
+          "nextDueMs": 1800000000000,
+          "lastCheckMs": null,
+          "lastStatus": "pending",
+          "relay": null,
+          "consecutiveFailures": 2,
+          "lastRecoveryMs": null,
+          "lastDaemonRestartMs": null,
+          "lastUpdateMs": null,
+          "installedVersion": null,
+          "gateway": null,
+          "gatewayFingerprint": null,
+          "gatewayAttemptMs": null,
+          "gatewayOutcome": null
+        },
+        "admittedMs": 1800000000000,
+        "hostId": "vps",
+        "status": "helper_error",
+        "relay": null
+      },
+      "expected": {
+        "nextDueMs": 1800000300000,
+        "lastCheckMs": 1800000000000,
+        "lastStatus": "helper_error",
+        "relay": null,
+        "consecutiveFailures": 3,
+        "lastRecoveryMs": null,
+        "lastDaemonRestartMs": null,
+        "lastUpdateMs": null,
+        "installedVersion": null,
+        "gateway": null,
+        "gatewayFingerprint": null,
+        "gatewayAttemptMs": null,
+        "gatewayOutcome": null
+      }
+    },
+    {
+      "id": "usage.200",
+      "operation": "classifyUsageStatus",
+      "input": {
+        "status": 200
+      },
+      "expected": "valid"
+    },
+    {
+      "id": "usage.401",
+      "operation": "classifyUsageStatus",
+      "input": {
+        "status": 401
+      },
+      "expected": "invalid"
+    },
+    {
+      "id": "usage.429",
+      "operation": "classifyUsageStatus",
+      "input": {
+        "status": 429
+      },
+      "expected": "unknown"
+    },
+    {
+      "id": "usage.challenge-body",
+      "operation": "usagePayloadLooksValid",
+      "input": {
+        "value": "fabricated login page"
+      },
+      "expected": false
+    },
+    {
+      "id": "pool.healthy",
+      "operation": "parseGatewayPoolFacts",
+      "input": {
+        "value": {
+          "auth": {
+            "account_count": 1,
+            "accounts": [
+              {
+                "slot": 1,
+                "access_token_expired": false
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "state": "ok",
+        "source": null,
+        "accountCount": 1,
+        "deadSlots": [],
+        "slots": [
+          {
+            "slot": 1,
+            "expired": false,
+            "refreshRecommended": null,
+            "refreshSha256": null,
+            "nativeOwnerCodexHome": null
+          }
+        ],
+        "empty": false,
+        "detail": null
+      }
+    },
+    {
+      "id": "pool.expired",
+      "operation": "parseGatewayPoolFacts",
+      "input": {
+        "value": {
+          "auth": {
+            "account_count": 1,
+            "accounts": [
+              {
+                "slot": 1,
+                "access_token_expired": true
+              }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "state": "dead_slot",
+        "source": null,
+        "accountCount": 1,
+        "deadSlots": [
+          1
+        ],
+        "slots": [
+          {
+            "slot": 1,
+            "expired": true,
+            "refreshRecommended": null,
+            "refreshSha256": null,
+            "nativeOwnerCodexHome": null
+          }
+        ],
+        "empty": false,
+        "detail": "1 of 1 Codex pool slot(s) hold an expired access token"
+      }
+    },
+    {
+      "id": "pool.empty",
+      "operation": "parseGatewayPoolFacts",
+      "input": {
+        "value": {
+          "auth": {
+            "account_count": 0,
+            "accounts": []
+          }
+        }
+      },
+      "expected": {
+        "state": "dead_slot",
+        "source": null,
+        "accountCount": 0,
+        "deadSlots": [],
+        "slots": [],
+        "empty": true,
+        "detail": "the gateway holds no Codex account"
+      }
+    },
+    {
+      "id": "pool.unknown",
+      "operation": "parseGatewayPoolFacts",
+      "input": {
+        "value": {}
+      },
+      "expected": {
+        "state": "unknown",
+        "source": null,
+        "accountCount": null,
+        "deadSlots": [],
+        "slots": [],
+        "empty": false,
+        "detail": "gateway pool health was not readable"
+      }
+    },
+    {
+      "id": "gateway.native-drift",
+      "operation": "parseGatewayAccountHealth+diagnoseGatewayAuth",
+      "input": {
+        "upstream": {
+          "auth": {
+            "accounts": [
+              {
+                "slot": 1,
+                "native_owner_codex_home": null
+              }
+            ]
+          }
+        },
+        "capacity": {
+          "cache_state": "live",
+          "snapshot_at_ms": 1799999940000,
+          "stale_after_ms": 30000,
+          "sources": [
+            {
+              "source": "codex",
+              "slot": 1,
+              "state": "unavailable",
+              "failure_status": 401,
+              "account_cohort_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+            }
+          ]
+        },
+        "identities": {
+          "data": [
+            {
+              "slot": 1,
+              "account_id_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "account_cohort_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+            }
+          ]
+        },
+        "nowMs": 1800000000000,
+        "nativeAuth": [
+          {
+            "accountIdHash": "aaaaaaaaaaaaaaaa",
+            "native": true,
+            "valid": true
+          }
+        ]
+      },
+      "expected": {
+        "health": {
+          "state": "unknown",
+          "slots": [],
+          "detail": "gateway account slot metadata was inconsistent"
+        },
+        "diagnosis": {
+          "state": "unknown",
+          "failedSlots": [],
+          "driftSlots": [],
+          "detail": "gateway account health is unverified; native login and Remote connectivity do not prove gateway authorization"
+        }
+      }
+    },
+    {
+      "id": "gateway.independent",
+      "operation": "parseGatewayAccountHealth+diagnoseGatewayAuth",
+      "input": {
+        "upstream": {
+          "auth": {
+            "accounts": [
+              {
+                "slot": 1,
+                "native_owner_codex_home": null
+              }
+            ]
+          }
+        },
+        "capacity": {
+          "cache_state": "live",
+          "snapshot_at_ms": 1799999940000,
+          "stale_after_ms": 30000,
+          "sources": [
+            {
+              "source": "codex",
+              "slot": 1,
+              "state": "available",
+              "failure_status": null,
+              "account_cohort_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+            }
+          ]
+        },
+        "identities": {
+          "data": [
+            {
+              "slot": 1,
+              "account_id_hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "account_cohort_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+            }
+          ]
+        },
+        "nowMs": 1800000000000,
+        "nativeAuth": [
+          {
+            "accountIdHash": "aaaaaaaaaaaaaaaa",
+            "native": true,
+            "valid": true
+          }
+        ]
+      },
+      "expected": {
+        "health": {
+          "state": "unknown",
+          "slots": [],
+          "detail": "gateway account slot metadata was inconsistent"
+        },
+        "diagnosis": {
+          "state": "unknown",
+          "failedSlots": [],
+          "driftSlots": [],
+          "detail": "gateway account health is unverified; native login and Remote connectivity do not prove gateway authorization"
+        }
+      }
+    },
+    {
+      "id": "gateway.stale",
+      "operation": "parseGatewayAccountHealth+diagnoseGatewayAuth",
+      "input": {
+        "upstream": {
+          "auth": {
+            "accounts": [
+              {
+                "slot": 1,
+                "native_owner_codex_home": null
+              }
+            ]
+          }
+        },
+        "capacity": {
+          "cache_state": "persisted",
+          "snapshot_at_ms": 1799999940000,
+          "stale_after_ms": 30000,
+          "sources": [
+            {
+              "source": "codex",
+              "slot": 1,
+              "state": "unavailable",
+              "failure_status": 401,
+              "account_cohort_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+            }
+          ]
+        },
+        "identities": {
+          "data": [
+            {
+              "slot": 1,
+              "account_id_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "account_cohort_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+            }
+          ]
+        },
+        "nowMs": 1800000000000,
+        "nativeAuth": [
+          {
+            "accountIdHash": "aaaaaaaaaaaaaaaa",
+            "native": true,
+            "valid": true
+          }
+        ]
+      },
+      "expected": {
+        "health": {
+          "state": "unknown",
+          "slots": [],
+          "detail": "gateway account capacity snapshot was not fresh"
+        },
+        "diagnosis": {
+          "state": "unknown",
+          "failedSlots": [],
+          "driftSlots": [],
+          "detail": "gateway account health is unverified; native login and Remote connectivity do not prove gateway authorization"
+        }
+      }
+    },
+    {
+      "id": "gateway.cohort-mismatch",
+      "operation": "parseGatewayAccountHealth+diagnoseGatewayAuth",
+      "input": {
+        "upstream": {
+          "auth": {
+            "accounts": [
+              {
+                "slot": 1,
+                "native_owner_codex_home": null
+              }
+            ]
+          }
+        },
+        "capacity": {
+          "cache_state": "live",
+          "snapshot_at_ms": 1799999940000,
+          "stale_after_ms": 30000,
+          "sources": [
+            {
+              "source": "codex",
+              "slot": 1,
+              "state": "unavailable",
+              "failure_status": 401,
+              "account_cohort_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+            }
+          ]
+        },
+        "identities": {
+          "data": [
+            {
+              "slot": 1,
+              "account_id_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "account_cohort_id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+            }
+          ]
+        },
+        "nowMs": 1800000000000,
+        "nativeAuth": [
+          {
+            "accountIdHash": "aaaaaaaaaaaaaaaa",
+            "native": true,
+            "valid": true
+          }
+        ]
+      },
+      "expected": {
+        "health": {
+          "state": "unknown",
+          "slots": [],
+          "detail": "gateway account slot metadata was inconsistent"
+        },
+        "diagnosis": {
+          "state": "unknown",
+          "failedSlots": [],
+          "driftSlots": [],
+          "detail": "gateway account health is unverified; native login and Remote connectivity do not prove gateway authorization"
+        }
+      }
+    },
+    {
+      "id": "gateway.unreachable",
+      "operation": "evaluateVpsGateway",
+      "input": {
+        "listener": "unreachable"
+      },
+      "expected": {
+        "status": "unavailable",
+        "applicable": true,
+        "reachable": false,
+        "listener": "unreachable",
+        "auth": null,
+        "plistTrusted": null,
+        "jobFailedOrNotRunning": null,
+        "staleDefinition": null,
+        "recoveryEligible": false,
+        "fingerprint": null,
+        "detail": "VPS gateway listener is not reachable (report only; never restarted)"
+      }
+    },
+    {
+      "id": "notification.fault-counter",
+      "operation": "faultIssueKey",
+      "input": {
+        "host": "mac",
+        "reason": "consecutiveFailures=9"
+      },
+      "expected": "fault:mac:consecutiveFailures"
+    },
+    {
+      "id": "notification.same-host-account",
+      "operation": "credentialIssueKey",
+      "input": {
+        "profiles": [
+          "mac/ubiquity",
+          "mac/primary"
+        ],
+        "accountIdHash": "aaaaaaaaaaaaaaaa"
+      },
+      "expected": "credential:mac:aaaaaaaaaaaaaaaa"
+    },
+    {
+      "id": "notification.missing-account",
+      "operation": "credentialIssueKey",
+      "input": {
+        "profiles": [
+          "pi/ubiquity"
+        ],
+        "accountIdHash": null
+      },
+      "expected": "credential:pi:profile:ubiquity"
+    },
+    {
+      "id": "notification.no-confidence",
+      "operation": "buildNotifyRequest",
+      "input": {
+        "host": "vps",
+        "reason": "relay=errored",
+        "detail": "fabricated evidence",
+        "confidence": null
+      },
+      "expected": {
+        "issueKey": "fault:vps:relay",
+        "title": "codex watchdog: vps needs a person",
+        "message": "Host vps has a fault the watchdog cannot repair by rule.\nRecorded reason: relay=errored\nRouting: fabricated evidence\n\nNo automated action was taken. Recover this host by hand, then confirm the next watchdog cycle reports it healthy.",
+        "priority": "high",
+        "tags": [
+          "warning",
+          "codex"
+        ]
+      }
+    },
+    {
+      "id": "notification.refresh-uncertain",
+      "operation": "buildCredentialAlertRequest",
+      "input": {
+        "profiles": [
+          "pi/primary"
+        ],
+        "accountIdHash": "aaaaaaaaaaaaaaaa",
+        "reason": "fabricated timeout",
+        "repairNote": null,
+        "kind": "refresh_unverified"
+      },
+      "expected": {
+        "issueKey": "credential:pi:aaaaaaaaaaaaaaaa",
+        "title": "codex watchdog: refresh not verified (pi/primary)",
+        "message": "Credential profile(s) pi/primary (account hash aaaaaaaaaaaaaaaa) needs host-local refresh investigation.\nRecorded reason: fabricated timeout\n\nThe last access check succeeded. The refresh attempt was not verified and needs investigation before choosing a recovery action.",
+        "priority": "high",
+        "tags": [
+          "warning",
+          "codex"
+        ]
+      }
+    },
+    {
+      "id": "policy.export",
+      "operation": "credentialMutationBlocked",
+      "input": {
+        "op": "export"
+      },
+      "expected": true
+    },
+    {
+      "id": "policy.inspect",
+      "operation": "credentialMutationBlocked",
+      "input": {
+        "op": "inspect"
+      },
+      "expected": false
+    },
+    {
+      "id": "policy.recover-host-local",
+      "operation": "helperPolicyBlocks",
+      "input": {
+        "op": "recover",
+        "credentialPolicy": "host-local",
+        "envelope": null
+      },
+      "expected": false
+    },
+    {
+      "id": "policy.recover-unknown",
+      "operation": "helperPolicyBlocks",
+      "input": {
+        "op": "recover",
+        "credentialPolicy": null,
+        "envelope": null
+      },
+      "expected": true
+    },
+    {
+      "id": "policy.access-only-export",
+      "operation": "helperPolicyBlocks",
+      "input": {
+        "op": "export",
+        "credentialPolicy": "host-local",
+        "envelope": {
+          "sharing": "access-only-v1",
+          "op": "export",
+          "ownerHost": "vps",
+          "ownerProfile": "primary",
+          "sourceSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "leafSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "accountIdHash": "aaaaaaaaaaaaaaaa",
+          "userIdHash": "bbbbbbbbbbbbbbbb"
+        }
+      },
+      "expected": false
+    },
+    {
+      "id": "policy.access-only-adopt",
+      "operation": "helperPolicyBlocks",
+      "input": {
+        "op": "adopt",
+        "credentialPolicy": "host-local",
+        "envelope": {
+          "sharing": "access-only-v1",
+          "op": "adopt",
+          "ownerHost": "vps",
+          "ownerProfile": "primary",
+          "sourceSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "leafSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "accountIdHash": "aaaaaaaaaaaaaaaa",
+          "userIdHash": "bbbbbbbbbbbbbbbb",
+          "auth": {
+            "auth_mode": "chatgptAuthTokens",
+            "OPENAI_API_KEY": null,
+            "tokens": {
+              "id_token": "e30.eyJleHAiOjE4MDAwMDAwNjAsImh0dHBzOi8vYXBpLm9wZW5haS5jb20vYXV0aCI6eyJjaGF0Z3B0X2FjY291bnRfaWQiOiJmYWJyaWNhdGVkLWFjY291bnQiLCJjaGF0Z3B0X3VzZXJfaWQiOiJmYWJyaWNhdGVkLXVzZXIifX0.fabricated",
+              "access_token": "e30.eyJleHAiOjE4MDAwMDAwNjAsImh0dHBzOi8vYXBpLm9wZW5haS5jb20vYXV0aCI6eyJjaGF0Z3B0X2FjY291bnRfaWQiOiJmYWJyaWNhdGVkLWFjY291bnQiLCJjaGF0Z3B0X3VzZXJfaWQiOiJmYWJyaWNhdGVkLXVzZXIifX0.fabricated",
+              "refresh_token": "",
+              "account_id": "fabricated-account"
+            },
+            "last_refresh": "2027-01-15T07:00:00.000Z"
+          }
+        }
+      },
+      "expected": false
+    },
+    {
+      "id": "access.projection",
+      "operation": "projectAccess",
+      "input": {
+        "credential": {
+          "tokens": {
+            "access_token": "e30.eyJleHAiOjE4MDAwMDAwNjAsImh0dHBzOi8vYXBpLm9wZW5haS5jb20vYXV0aCI6eyJjaGF0Z3B0X2FjY291bnRfaWQiOiJmYWJyaWNhdGVkLWFjY291bnQiLCJjaGF0Z3B0X3VzZXJfaWQiOiJmYWJyaWNhdGVkLXVzZXIifX0.fabricated",
+            "account_id": "fabricated-account",
+            "refresh_token": "FABRICATED-NONFUNCTIONAL-REFRESH"
+          },
+          "last_refresh": "2027-01-15T07:00:00.000Z"
+        },
+        "nowMs": 1800000000000
+      },
+      "expected": {
+        "auth_mode": "chatgptAuthTokens",
+        "OPENAI_API_KEY": null,
+        "tokens": {
+          "id_token": "e30.eyJleHAiOjE4MDAwMDAwNjAsImh0dHBzOi8vYXBpLm9wZW5haS5jb20vYXV0aCI6eyJjaGF0Z3B0X2FjY291bnRfaWQiOiJmYWJyaWNhdGVkLWFjY291bnQiLCJjaGF0Z3B0X3VzZXJfaWQiOiJmYWJyaWNhdGVkLXVzZXIifX0.fabricated",
+          "access_token": "e30.eyJleHAiOjE4MDAwMDAwNjAsImh0dHBzOi8vYXBpLm9wZW5haS5jb20vYXV0aCI6eyJjaGF0Z3B0X2FjY291bnRfaWQiOiJmYWJyaWNhdGVkLWFjY291bnQiLCJjaGF0Z3B0X3VzZXJfaWQiOiJmYWJyaWNhdGVkLXVzZXIifX0.fabricated",
+          "refresh_token": "",
+          "account_id": "fabricated-account"
+        },
+        "last_refresh": "2027-01-15T07:00:00.000Z"
+      }
+    },
+    {
+      "id": "access.expired",
+      "operation": "projectAccess",
+      "input": {
+        "credential": {
+          "tokens": {
+            "access_token": "e30.eyJleHAiOjE4MDAwMDAwMDAsImh0dHBzOi8vYXBpLm9wZW5haS5jb20vYXV0aCI6eyJjaGF0Z3B0X2FjY291bnRfaWQiOiJmYWJyaWNhdGVkLWFjY291bnQiLCJjaGF0Z3B0X3VzZXJfaWQiOiJmYWJyaWNhdGVkLXVzZXIifX0.fabricated",
+            "account_id": "fabricated-account",
+            "refresh_token": "FABRICATED-NONFUNCTIONAL-REFRESH"
+          },
+          "last_refresh": "2027-01-15T07:00:00.000Z"
+        },
+        "nowMs": 1800000000000
+      },
+      "expected": null
+    },
+    {
+      "id": "access.identity-mismatch",
+      "operation": "projectAccess",
+      "input": {
+        "credential": {
+          "tokens": {
+            "access_token": "e30.eyJleHAiOjE4MDAwMDAwNjAsImh0dHBzOi8vYXBpLm9wZW5haS5jb20vYXV0aCI6eyJjaGF0Z3B0X2FjY291bnRfaWQiOiJmYWJyaWNhdGVkLWFjY291bnQiLCJjaGF0Z3B0X3VzZXJfaWQiOiJmYWJyaWNhdGVkLXVzZXIifX0.fabricated",
+            "account_id": "different-fabricated-account",
+            "refresh_token": "FABRICATED-NONFUNCTIONAL-REFRESH"
+          },
+          "last_refresh": "2027-01-15T07:00:00.000Z"
+        },
+        "nowMs": 1800000000000
+      },
+      "expected": null
+    },
+    {
+      "id": "native.preserve-valid",
+      "operation": "scenario.nativeDestinationPreserved",
+      "input": {
+        "authMode": "chatgpt",
+        "validation": "valid",
+        "sameAccountValidOwner": true
+      },
+      "expected": {
+        "helperCalls": 0,
+        "destinationUnchanged": true,
+        "failures": []
+      }
+    },
+    {
+      "id": "native.preserve-invalid",
+      "operation": "scenario.nativeDestinationPreserved",
+      "input": {
+        "authMode": "chatgpt",
+        "validation": "invalid",
+        "sameAccountValidOwner": true
+      },
+      "expected": {
+        "helperCalls": 0,
+        "destinationUnchanged": true,
+        "failures": []
+      }
+    }
+  ]
+}
