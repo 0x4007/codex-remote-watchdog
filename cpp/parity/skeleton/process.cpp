@@ -142,7 +142,9 @@ public:
     }
 
     void stop_descendants() const {
-        if (kill(-pid_, SIGKILL) == -1 && errno != ESRCH) {
+        // Darwin reports EPERM for a process group whose only member is the
+        // unreaped zombie leader; that group has no live descendant to stop.
+        if (kill(-pid_, SIGKILL) == -1 && errno != ESRCH && errno != EPERM) {
             check(errno, "stop fixture process group");
         }
     }
