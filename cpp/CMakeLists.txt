@@ -54,4 +54,5 @@ if(WATCHDOG_BUILD_TESTS)
   add_subdirectory(tests/io)
 endif()
 
+add_subdirectory(src/helper)
 add_subdirectory(src/controller)
