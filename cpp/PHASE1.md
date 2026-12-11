@@ -38,7 +38,7 @@ uses the gateway decisions route and a 0.60 action threshold.
 - [x] Pin and verify the four vendored dependencies and wire system dependency discovery.
 - [x] Implement and test core contracts.
 - [x] Implement and test state, notifications and routing.
-- [ ] Implement and test process, Unix RPC and SSH argument construction.
+- [x] Implement and test process, Unix RPC and SSH argument construction.
 - [x] Run the focused Rust oracle and export synthetic wire fixtures.
 - [ ] Record the Rust to C++ test mapping.
 - [ ] Document the frozen interfaces for the three consuming phases.
