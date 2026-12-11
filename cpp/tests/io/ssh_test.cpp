@@ -42,7 +42,7 @@ struct Case {
 
 }  // namespace
 
-TEST_CASE("all_seventeen_helper_invocations_freeze_typed_ssh_argv") {
+TEST_CASE("all_helper_invocations_freeze_typed_ssh_argv") {
     const std::string socket = "/home/codex/.codex/app-server-control/app-server-control.sock";
     const std::array cases{
         Case{{"inspect"}, true},
@@ -64,6 +64,8 @@ TEST_CASE("all_seventeen_helper_invocations_freeze_typed_ssh_argv") {
         Case{{"gateway-pool-repair"}, true,
              {"/home/codex/repos/ubiquity/ai.ubq.fi/.data", "/home/codex/.codex",
               "/home/codex/.codex-pavlovcik", "/home/codex/.local/state/codex-remote-watchdog"}},
+        Case{{"gateway-ensure"}, false},
+        Case{{"gateway-restart"}, false},
     };
     CHECK_EQ(cases.size(), watchdog::core::ALL_VERBS.size());
     const auto release = pin(HostId::vps);

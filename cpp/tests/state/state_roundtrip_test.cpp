@@ -127,6 +127,12 @@ TEST_CASE("schema1_roundtrip_preserves_counters_identity_and_unknown_fields") {
     state.hosts.vps.consecutive_unobservable_failures = 2;
     state.hosts.vps.consecutive_relay_errored = 3;
     state.hosts.vps.gateway_outcome = "deferred";
+    state.hosts.vps.gateway_unhealthy_cycles = 2;
+    state.hosts.vps.gateway_ensure_attempt_ms = 1'100;
+    state.hosts.vps.gateway_restart_attempt_ms = 1'200;
+    state.hosts.vps.gateway_ensure_pending = "start-failed";
+    state.hosts.vps.gateway_ensure_detail = "service command exit 1";
+    state.hosts.vps.gateway_unit_state = "inactive";
     state.hosts.mac.extra.emplace_back("futureCounter", 42);
     state.pins.emplace("primary", account_hash);
     state.access_owners.emplace().emplace("mac:primary", binding());
@@ -143,6 +149,12 @@ TEST_CASE("schema1_roundtrip_preserves_counters_identity_and_unknown_fields") {
     CHECK(loaded->hosts.vps.consecutive_unobservable_failures == 2);
     CHECK(loaded->hosts.vps.consecutive_relay_errored == 3);
     CHECK(loaded->hosts.vps.gateway_outcome == "deferred");
+    CHECK(loaded->hosts.vps.gateway_unhealthy_cycles == 2);
+    CHECK(loaded->hosts.vps.gateway_ensure_attempt_ms == 1'100);
+    CHECK(loaded->hosts.vps.gateway_restart_attempt_ms == 1'200);
+    CHECK(loaded->hosts.vps.gateway_ensure_pending == "start-failed");
+    CHECK(loaded->hosts.vps.gateway_ensure_detail == "service command exit 1");
+    CHECK(loaded->hosts.vps.gateway_unit_state == "inactive");
     REQUIRE(core::find(loaded->hosts.mac.extra, "futureCounter") != nullptr);
     CHECK(*core::find(loaded->hosts.mac.extra, "futureCounter") == Json(42));
     REQUIRE(core::find(loaded->extra, "futureRoot") != nullptr);
@@ -166,6 +178,12 @@ TEST_CASE("older_host_objects_gain_defaults_without_losing_unknown_data") {
     REQUIRE(loaded.has_value());
     CHECK(loaded->hosts.vps.next_due_ms == 10);
     CHECK(loaded->hosts.vps.last_status == "pending");
+    CHECK(loaded->hosts.vps.gateway_unhealthy_cycles == 0);
+    CHECK_FALSE(loaded->hosts.vps.gateway_ensure_attempt_ms);
+    CHECK_FALSE(loaded->hosts.vps.gateway_restart_attempt_ms);
+    CHECK_FALSE(loaded->hosts.vps.gateway_ensure_pending);
+    CHECK_FALSE(loaded->hosts.vps.gateway_ensure_detail);
+    CHECK_FALSE(loaded->hosts.vps.gateway_unit_state);
     const auto* host_extra = core::find(loaded->hosts.vps.extra, "futureHostField");
     REQUIRE(host_extra != nullptr);
     REQUIRE(host_extra->get("kept") != nullptr);
@@ -173,6 +191,10 @@ TEST_CASE("older_host_objects_gain_defaults_without_losing_unknown_data") {
     CHECK(loaded->hosts.mac.next_due_ms == 500);
     REQUIRE(core::find(loaded->extra, "futureRoot") != nullptr);
     CHECK(*core::find(loaded->extra, "futureRoot") == parse("[1, 2, 3]"));
+    REQUIRE(save_watchdog_state(paths, *loaded));
+    const auto reloaded = load_watchdog_state(paths, 500);
+    REQUIRE(reloaded);
+    CHECK(*reloaded == *loaded);
 }
 
 TEST_CASE("due_and_next_slot_advance_are_wall_clock_bounded") {

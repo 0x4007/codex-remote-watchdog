@@ -67,6 +67,8 @@ std::string_view as_str(Verb verb) noexcept {
     case Verb::gateway_reload: return "gateway-reload";
     case Verb::gateway_pool: return "gateway-pool";
     case Verb::gateway_pool_repair: return "gateway-pool-repair";
+    case Verb::gateway_ensure: return "gateway-ensure";
+    case Verb::gateway_restart: return "gateway-restart";
     }
     return {};
 }
@@ -131,6 +133,7 @@ std::span<const VerbNeed> verb_needs(Verb verb) noexcept {
         codex_credentials_read, codex_credentials_write, script_root, script_write, interpreter,
         loopback, chatgpt,
     };
+    static constexpr std::array gateway_service_needs{service_read, service_tools};
 
     switch (verb) {
     case Verb::inspect:
@@ -150,6 +153,8 @@ std::span<const VerbNeed> verb_needs(Verb verb) noexcept {
     case Verb::gateway_reload: return reload_needs;
     case Verb::gateway_pool: return pool_needs;
     case Verb::gateway_pool_repair: return pool_repair_needs;
+    case Verb::gateway_ensure:
+    case Verb::gateway_restart: return gateway_service_needs;
     }
     return {};
 }

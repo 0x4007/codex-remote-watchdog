@@ -145,5 +145,19 @@
       "loopback",
       "chatgpt"
     ]
+  ],
+  [
+    "gateway-ensure",
+    [
+      "serviceRead",
+      "serviceTools"
+    ]
+  ],
+  [
+    "gateway-restart",
+    [
+      "serviceRead",
+      "serviceTools"
+    ]
   ]
 ]

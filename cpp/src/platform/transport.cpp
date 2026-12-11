@@ -61,13 +61,14 @@ Result<Request> gateway_read(const Endpoints& endpoints, core::GatewayReadKind k
     switch (kind) {
     case K::models:
     case K::auth_status: path = "/v1/models"; break;
+    case K::health: path = "/health"; break;
     case K::admin_identity: path = "/admin/providers/codex/overage-usage"; break;
     case K::admin_capacity: path = "/admin/providers/capacity"; break;
     case K::upstream_health: path = "/health/upstream"; break;
     }
     if (!url->set_pathname(path)) return Error::invalid_request;
     Request request{"GET", std::string(url->get_href()), {{"accept", "application/json"}}, {}};
-    if (kind != K::models && kind != K::auth_status) {
+    if (kind != K::models && kind != K::auth_status && kind != K::health) {
         if (!endpoints.gateway_admin_token || endpoints.gateway_admin_token->empty()) return Error::denied;
         request.headers.emplace_back("authorization", "Bearer " + *endpoints.gateway_admin_token);
     }

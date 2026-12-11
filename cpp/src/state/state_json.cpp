@@ -158,6 +158,12 @@ HostState read_host(const Json& value, std::int64_t now_ms) {
         .gateway_outcome = host.optional<std::string>("gatewayOutcome"),
         .gateway_outage_since_ms = host.optional<std::int64_t>("gatewayOutageSinceMs"),
         .gateway_outage_alerted = host.optional<bool>("gatewayOutageAlerted"),
+        .gateway_unhealthy_cycles = host.with_default<std::uint32_t>("gatewayUnhealthyCycles", 0),
+        .gateway_ensure_attempt_ms = host.optional<std::int64_t>("gatewayEnsureAttemptMs"),
+        .gateway_restart_attempt_ms = host.optional<std::int64_t>("gatewayRestartAttemptMs"),
+        .gateway_ensure_pending = host.optional<std::string>("gatewayEnsurePending"),
+        .gateway_ensure_detail = host.optional<std::string>("gatewayEnsureDetail"),
+        .gateway_unit_state = host.optional<std::string>("gatewayUnitState"),
         .extra = host.extra(),
     };
 }
@@ -190,6 +196,24 @@ Json encode_host(const HostState& host) {
     }
     if (host.gateway_outage_alerted) {
         object.emplace_back("gatewayOutageAlerted", *host.gateway_outage_alerted);
+    }
+    if (host.gateway_unhealthy_cycles != 0) {
+        object.emplace_back("gatewayUnhealthyCycles", host.gateway_unhealthy_cycles);
+    }
+    if (host.gateway_ensure_attempt_ms) {
+        object.emplace_back("gatewayEnsureAttemptMs", *host.gateway_ensure_attempt_ms);
+    }
+    if (host.gateway_restart_attempt_ms) {
+        object.emplace_back("gatewayRestartAttemptMs", *host.gateway_restart_attempt_ms);
+    }
+    if (host.gateway_ensure_pending) {
+        object.emplace_back("gatewayEnsurePending", *host.gateway_ensure_pending);
+    }
+    if (host.gateway_ensure_detail) {
+        object.emplace_back("gatewayEnsureDetail", *host.gateway_ensure_detail);
+    }
+    if (host.gateway_unit_state) {
+        object.emplace_back("gatewayUnitState", *host.gateway_unit_state);
     }
     append_extra(object, host.extra);
     return object;

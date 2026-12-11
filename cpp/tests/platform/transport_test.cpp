@@ -165,7 +165,7 @@ TEST_CASE("admin_capacity_accepts_exact_budget_and_truncates_one_extra_byte") {
 }
 
 TEST_CASE("other_gateway_reads_keep_the_exact_ordinary_body_limit") {
-    for (const auto kind : {Kind::models, Kind::auth_status, Kind::admin_identity, Kind::upstream_health}) {
+    for (const auto kind : {Kind::models, Kind::auth_status, Kind::health, Kind::admin_identity, Kind::upstream_health}) {
         for (const auto extra : {0U, 1U}) check_size(kind, core::MAX_NETWORK_BODY_BYTES, extra, false);
     }
 }

@@ -130,6 +130,8 @@ HelperResult run_scope(const HelperScope& scope, const core::HelperRequest& requ
         case config_ensure: return helper::config_ensure(scope, clock);
         case gateway_reload: return helper::gateway_reload(scope, runtime, clock);
         case gateway_pool: return helper::gateway_pool(scope, runtime, clock);
+        case gateway_ensure: return helper::gateway_ensure(scope, runtime);
+        case gateway_restart: return helper::gateway_restart(scope, runtime);
     }
     return HelperError{HelperErrorKind::invalid_request};
 }

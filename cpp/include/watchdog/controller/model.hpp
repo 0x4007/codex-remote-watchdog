@@ -64,6 +64,8 @@ struct GatewayEvaluation {
     std::optional<bool> applicable;
     std::optional<bool> reachable;
     GatewayListenerState listener;
+    std::optional<std::uint16_t> health;
+    std::optional<std::string> unit_state;
     std::optional<GatewayAuthFacts> auth;
     std::optional<bool> plist_trusted;
     std::optional<bool> job_failed_or_not_running;
@@ -154,7 +156,7 @@ struct RefreshFacts {
 [[nodiscard]] std::string_view as_str(PoolState state);
 [[nodiscard]] std::string_view as_str(GatewayStatus status);
 [[nodiscard]] std::string_view as_str(GatewayListenerState listener);
-[[nodiscard]] CycleObservation observe_host(const core::HelperRun& run);
+[[nodiscard]] CycleObservation observe_host(const core::HelperRun& run, std::optional<core::HostId> host = {});
 [[nodiscard]] CycleObservation observe_probe(const core::HelperRun& run);
 [[nodiscard]] Observation observation_for(core::ExecutionTarget target, CycleObservation parsed);
 [[nodiscard]] Observation failed_observation(core::ExecutionTarget target, core::ProbeStatus status);

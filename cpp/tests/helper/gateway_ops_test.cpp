@@ -26,6 +26,8 @@ class GatewayRuntime final : public FixtureRuntime {
 public:
     std::deque<Reply> replies;
     std::vector<GatewayReadKind> kinds;
+    std::deque<Result<ProcessOutput, RuntimeError>> processes;
+    std::vector<FixedOperation> operations;
 
     Reply network(const NetworkRequest& request) override {
         const auto* read = std::get_if<network::GatewayRead>(&request);
@@ -43,8 +45,12 @@ public:
         return RuntimeError::denied;
     }
 
-    Result<ProcessOutput, RuntimeError> fixed_operation(const FixedOperation&) override {
-        return RuntimeError::denied;
+    Result<ProcessOutput, RuntimeError> fixed_operation(const FixedOperation& operation) override {
+        operations.push_back(operation);
+        REQUIRE_FALSE(processes.empty());
+        auto result = std::move(processes.front());
+        processes.pop_front();
+        return result;
     }
 };
 
@@ -70,6 +76,27 @@ HelperScope pool_scope(const TempHome& home) {
     REQUIRE(invocation.has_value());
     return HelperScope::fixture(ExecutionTarget::remote(HostId::vps), home.path(),
                                 *invocation, verb_needs(invocation->verb()));
+}
+
+HelperEnvelope dispatch_gateway_service(ExecutionTarget target, const TempHome& home,
+                                        Verb verb, GatewayRuntime& runtime) {
+    const auto invocation = HelperInvocation::make(verb);
+    REQUIRE(invocation);
+    const auto request = HelperRequest::make(*invocation);
+    REQUIRE(request);
+    const auto scope = HelperScope::fixture(target, home.path(), *invocation, verb_needs(verb));
+    const auto reply = run_scope(scope, *request, runtime, AccessClock{});
+    REQUIRE(reply);
+    CHECK(reply->op == as_str(verb));
+    CHECK(field(reply->fields, "host") == Json(as_str(target)));
+    CHECK(runtime.kinds.empty());
+    CHECK(runtime.processes.empty());
+    return *reply;
+}
+
+ProcessOutput mac_job(std::string_view state, std::string_view path = GATEWAY_PLIST_PATH) {
+    return output(0, "path = " + std::string(path) + "\nstate = " + std::string(state)
+        + "\narguments = {\n/fixture/bin/gateway\n}\n");
 }
 
 Reply raw_reply(std::uint16_t status, std::string_view body, bool truncated = false) {
@@ -300,7 +327,141 @@ TEST_CASE("missing_service_read_is_reported_unknown_not_a_healthy_listener") {
     const auto allowed = host_gateway_evaluation(allowed_scope, allowed_runtime);
     CHECK((!allowed.detail || allowed.detail->find("capability denied") == std::string::npos));
     CHECK(allowed.listener == GatewayListenerState::ok);
-    CHECK(allowed_runtime.fixed_calls == 1);
+    CHECK(allowed_runtime.fixed_calls == 2);
+}
+
+TEST_CASE("VPS cycle uses health 200 when wrapped lsof sees no listener") {
+    const TempHome home("gateway-loopback");
+    const auto invocation = *HelperInvocation::make(Verb::cycle);
+    const auto scope = HelperScope::fixture(ExecutionTarget::remote(HostId::vps), home.path(),
+        invocation, verb_needs(invocation.verb()));
+    for (const auto status : {std::uint16_t{200}, std::uint16_t{503}}) {
+        GatewayRuntime runtime;
+        runtime.processes = {output(1), output(0, "active\n")};
+        runtime.replies = {raw_reply(401, "{}"), raw_reply(status, "{}")};
+        const auto result = host_gateway_evaluation(scope, runtime);
+        CHECK(result.listener == GatewayListenerState::absent);
+        CHECK(result.health == status);
+        CHECK(result.unit_state == "active");
+        CHECK(result.status == (status == 200 ? GatewayStatus::ok : GatewayStatus::unavailable));
+        if (status == 200) {
+            CHECK(result.detail == "no listener on the gateway port (connection refused)");
+        }
+        CHECK(runtime.kinds == std::vector{GatewayReadKind::auth_status, GatewayReadKind::health});
+        CHECK(runtime.operations == std::vector<FixedOperation>{
+            fixed::GatewayListenerRead{}, fixed::GatewayUnitRead{}});
+    }
+
+    GatewayRuntime denied;
+    denied.processes = {output(1)};
+    denied.replies = {RuntimeError::denied};
+    const auto unknown = host_gateway_evaluation(scope, denied);
+    CHECK(unknown.status == GatewayStatus::unknown);
+    CHECK_FALSE(unknown.health);
+    CHECK_FALSE(unknown.unit_state);
+    CHECK(denied.kinds == std::vector{GatewayReadKind::auth_status});
+    CHECK(denied.operations == std::vector<FixedOperation>{fixed::GatewayListenerRead{}});
+}
+
+TEST_CASE("gateway ensure starts a stopped VPS gateway and verifies the resulting unit state") {
+    const TempHome home("gateway-vps");
+    const auto target = ExecutionTarget::remote(HostId::vps);
+
+    GatewayRuntime failed;
+    auto command_output = output(1);
+    command_output.stderr_bytes = bytes("untrusted diagnostic text");
+    failed.processes = {output(0, "inactive\n"), std::move(command_output)};
+    const auto failure = dispatch_gateway_service(target, home, Verb::gateway_ensure, failed);
+    CHECK(failure.ok == false);
+    CHECK(failure.detail == "service command exit 1");
+    CHECK(field(failure.fields, "result") == Json("start-failed"));
+    CHECK(failed.operations == std::vector<FixedOperation>{
+        fixed::GatewayUnitRead{}, fixed::GatewayEnsureStart{}});
+
+    GatewayRuntime succeeded;
+    succeeded.processes = {output(0, "failed\n"), output(0), output(0, "active\n")};
+    const auto success = dispatch_gateway_service(target, home, Verb::gateway_ensure, succeeded);
+    CHECK(success.ok == true);
+    CHECK(field(success.fields, "result") == Json("started"));
+    CHECK(field(success.fields, "action") == Json("start"));
+    CHECK(field(success.fields, "activeState") == Json("active"));
+    CHECK(succeeded.operations == std::vector<FixedOperation>{
+        fixed::GatewayUnitRead{}, fixed::GatewayEnsureStart{}, fixed::GatewayUnitRead{}});
+}
+
+TEST_CASE("gateway helpers keep Mac start and restart mutually exclusive") {
+    const TempHome home("gateway-mac");
+    const auto target = ExecutionTarget::remote(HostId::mac);
+
+    GatewayRuntime healthy;
+    healthy.processes = {mac_job("running")};
+    const auto running = dispatch_gateway_service(target, home, Verb::gateway_ensure, healthy);
+    CHECK(running.ok == true);
+    CHECK(field(running.fields, "result") == Json("running"));
+    CHECK(field(running.fields, "action") == Json("none"));
+    CHECK(healthy.operations == std::vector<FixedOperation>{fixed::GatewayJobRead{}});
+
+    GatewayRuntime stopped;
+    stopped.processes = {mac_job("spawn scheduled")};
+    const auto not_active = dispatch_gateway_service(target, home, Verb::gateway_restart, stopped);
+    CHECK(not_active.ok == false);
+    CHECK(field(not_active.fields, "result") == Json("not-active"));
+    CHECK(field(not_active.fields, "action") == Json("none"));
+    CHECK(stopped.operations == std::vector<FixedOperation>{fixed::GatewayJobRead{}});
+
+    GatewayRuntime start;
+    start.processes = {mac_job("spawn scheduled"), output(0), mac_job("running")};
+    const auto started = dispatch_gateway_service(target, home, Verb::gateway_ensure, start);
+    CHECK(started.ok == true);
+    CHECK(field(started.fields, "result") == Json("started"));
+    CHECK(start.operations == std::vector<FixedOperation>{
+        fixed::GatewayJobRead{}, fixed::GatewayEnsureStart{}, fixed::GatewayJobRead{}});
+
+    GatewayRuntime restart;
+    restart.processes = {mac_job("running"), output(0), mac_job("spawn scheduled"), mac_job("running")};
+    const auto restarted = dispatch_gateway_service(target, home, Verb::gateway_restart, restart);
+    CHECK(restarted.ok == true);
+    CHECK(field(restarted.fields, "result") == Json("restarted"));
+    CHECK(field(restarted.fields, "action") == Json("restart"));
+    CHECK(restart.operations == std::vector<FixedOperation>{
+        fixed::GatewayJobRead{}, fixed::GatewayRestart{}, fixed::GatewayJobRead{}, fixed::GatewayJobRead{}});
+}
+
+TEST_CASE("gateway service dispatch refuses unknown, truncated, or mismatching state") {
+    const TempHome home("gateway-state");
+    auto truncated = output(0, "inactive\n");
+    truncated.stdout_truncated = true;
+    for (const auto verb : {Verb::gateway_ensure, Verb::gateway_restart}) {
+        for (const auto& state : {output(0, "deactivating\n"), output(0, "inactive\nactive\n"),
+                                  output(1, "inactive\n"), truncated}) {
+            GatewayRuntime runtime;
+            runtime.processes = {state};
+            const auto result = dispatch_gateway_service(ExecutionTarget::remote(HostId::vps),
+                home, verb, runtime);
+            CHECK(result.ok == false);
+            CHECK(field(result.fields, "result") == Json("state-unknown"));
+            CHECK(field(result.fields, "action") == Json("none"));
+            CHECK(runtime.operations == std::vector<FixedOperation>{fixed::GatewayUnitRead{}});
+        }
+        const auto incomplete = output(0, "path = " + std::string(GATEWAY_PLIST_PATH)
+            + "\nstate = running\narguments = {\n/fixture/bin/gateway\n");
+        for (const auto& job : {output(113), mac_job("uncertain"),
+                               mac_job("running", "/fixture/other.plist"), incomplete}) {
+            GatewayRuntime runtime;
+            runtime.processes = {job};
+            const auto result = dispatch_gateway_service(ExecutionTarget::remote(HostId::mac),
+                home, verb, runtime);
+            CHECK(result.ok == false);
+            CHECK(field(result.fields, "result") == Json("state-unknown"));
+            CHECK(field(result.fields, "action") == Json("none"));
+            CHECK(runtime.operations == std::vector<FixedOperation>{fixed::GatewayJobRead{}});
+        }
+        GatewayRuntime local;
+        const auto ineligible = dispatch_gateway_service(ExecutionTarget::local_pi(), home, verb, local);
+        CHECK(ineligible.ok == false);
+        CHECK(field(ineligible.fields, "result") == Json("not-eligible"));
+        CHECK(local.operations.empty());
+    }
 }
 
 TEST_CASE("gateway_pool_repair_uses_only_the_bound_primary_consumer") {

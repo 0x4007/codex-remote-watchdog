@@ -1,6 +1,6 @@
 add_executable(watchdog_controller_tests
   main.cpp fixtures.cpp model_test.cpp diagnostics_test.cpp journal_test.cpp
-  engine_test.cpp observation_test.cpp maintenance_test.cpp debounce_test.cpp
+  engine_test.cpp observation_test.cpp maintenance_test.cpp gateway_recovery_test.cpp debounce_test.cpp
   validation_test.cpp sharing_test.cpp sharing_wire_test.cpp sharing_cycle_test.cpp refresh_test.cpp)
 target_link_libraries(watchdog_controller_tests PRIVATE watchdog_controller watchdog_doctest)
 target_include_directories(watchdog_controller_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/controller")

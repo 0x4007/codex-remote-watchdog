@@ -40,8 +40,8 @@ TEST_CASE("bare supervisors distinguish invalid argv from an unresolved release"
     expect(programs[1], {}, 64);
     expect(programs[1], {"cycle"}, 78, {}, unresolved);
     expect(programs[1], {"cycle", "extra"}, 64);
-    expect(programs[1], {"gateway-ensure"}, 64);
-    expect(programs[1], {"gateway-restart"}, 64);
+    expect(programs[1], {"gateway-ensure"}, 78, {}, unresolved);
+    expect(programs[1], {"gateway-restart"}, 78, {}, unresolved);
 }
 
 TEST_CASE("operator and canary binaries dispatch their own fixed grammars") {

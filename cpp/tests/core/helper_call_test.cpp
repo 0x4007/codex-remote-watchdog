@@ -52,4 +52,26 @@ TEST_CASE("helper call decoding requires canonical argv, bounded bytes and the c
     REQUIRE(call->request.stdin_bytes());
     CHECK(call->request.stdin_bytes()->empty());
 }
+
+TEST_CASE("gateway service helper calls accept only the fixed verb") {
+    for (const auto verb : {Verb::gateway_ensure, Verb::gateway_restart}) {
+        const auto invocation = HelperInvocation::make(verb);
+        REQUIRE(invocation);
+        const auto request = HelperRequest::make(*invocation);
+        REQUIRE(request);
+        const HelperCall call{1, ExecutionTarget::remote(HostId::vps), *request, 45'000};
+        auto frame = to_json(call);
+        const auto decoded = helper_call_from_json(frame);
+        REQUIRE(decoded);
+        CHECK(decoded->request.invocation() == *invocation);
+
+        auto with_input = frame;
+        set(*with_input.as_object(), "stdin", JsonArray{65});
+        CHECK_FALSE(helper_call_from_json(with_input));
+        for (const auto extra : {"different.service", "--force", "https://fixture.invalid"}) {
+            set(*frame.as_object(), "args", JsonArray{as_str(verb), extra});
+            CHECK_FALSE(helper_call_from_json(frame));
+        }
+    }
+}
 }  // namespace

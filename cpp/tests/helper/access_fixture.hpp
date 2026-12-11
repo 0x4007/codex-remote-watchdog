@@ -56,6 +56,8 @@ public:
         }
         if (std::holds_alternative<core::fixed::GatewayListenerRead>(operation))
             return output(0, "COMMAND PID USER FD TYPE NAME\nx 1 nv 8u IPv4 127.0.0.1:7999 (LISTEN)\n");
+        if (std::holds_alternative<core::fixed::GatewayUnitRead>(operation))
+            return output(0, "active\n");
         if (std::holds_alternative<core::fixed::GatewayJobRead>(operation))
             return output(0, "state = running\npath = /Users/nv/Library/LaunchAgents/com.ubiquity.ai.local.plist\nlast exit code = 0\narguments = {\n/usr/bin/x\n}\n");
         return output(0);

@@ -100,6 +100,12 @@ std::optional<std::string> read_string(const Json& value) {
     return value.as_string() ? std::optional(*value.as_string()) : std::nullopt;
 }
 
+std::optional<std::uint16_t> read_http_status(const Json& value) {
+    const auto status = value.as_u64();
+    return status && std::in_range<std::uint16_t>(*status)
+        ? std::optional(static_cast<std::uint16_t>(*status)) : std::nullopt;
+}
+
 template <typename T, typename Convert>
 bool read_optional(const Json& source, std::string_view key, std::optional<T>& out, Convert convert) {
     const auto* value = source.get(key);
@@ -150,11 +156,19 @@ Json to_json(const GatewayAuthFacts& facts) {
 }
 
 Json to_json(const GatewayEvaluation& evaluation) {
-    return with_extra({
+    JsonObject fields{
         {"status", as_str(evaluation.status)},
         {"applicable", nullable(evaluation.applicable)},
         {"reachable", nullable(evaluation.reachable)},
         {"listener", as_str(evaluation.listener)},
+    };
+    if (evaluation.health) {
+        fields.emplace_back("health", *evaluation.health);
+    }
+    if (evaluation.unit_state) {
+        fields.emplace_back("unitState", *evaluation.unit_state);
+    }
+    fields.insert(fields.end(), {
         {"auth", evaluation.auth ? to_json(*evaluation.auth) : Json(nullptr)},
         {"plistTrusted", nullable(evaluation.plist_trusted)},
         {"jobFailedOrNotRunning", nullable(evaluation.job_failed_or_not_running)},
@@ -162,7 +176,8 @@ Json to_json(const GatewayEvaluation& evaluation) {
         {"recoveryEligible", evaluation.recovery_eligible},
         {"fingerprint", nullable(evaluation.fingerprint)},
         {"detail", nullable(evaluation.detail)},
-    }, evaluation.extra);
+    });
+    return with_extra(std::move(fields), evaluation.extra);
 }
 
 Json to_json(const GatewayListenerFacts& facts) {
@@ -171,6 +186,9 @@ Json to_json(const GatewayListenerFacts& facts) {
         {"reachable", nullable(facts.reachable)},
         {"refused", facts.refused},
     };
+    if (facts.health) {
+        result.emplace_back("health", *facts.health);
+    }
     if (facts.auth) {
         result.emplace_back("auth", to_json(*facts.auth));
     }
@@ -202,12 +220,7 @@ std::optional<GatewayAuthFacts> gateway_auth_facts_from_json(const Json& value) 
         return std::nullopt;
     }
     GatewayAuthFacts result{*expected, *state, {}, {}, std::move(*extra)};
-    const auto read_status = [](const Json& entry) -> std::optional<std::uint16_t> {
-        const auto status = entry.as_u64();
-        return status && std::in_range<std::uint16_t>(*status)
-            ? std::optional(static_cast<std::uint16_t>(*status)) : std::nullopt;
-    };
-    if (!read_optional(value, "status", result.status, read_status)
+    if (!read_optional(value, "status", result.status, read_http_status)
         || !read_optional(value, "detail", result.detail, read_string)) {
         return std::nullopt;
     }
@@ -217,7 +230,7 @@ std::optional<GatewayAuthFacts> gateway_auth_facts_from_json(const Json& value) 
 std::optional<GatewayEvaluation> gateway_evaluation_from_json(const Json& value) {
     auto extra = extra_fields(value, {"status", "applicable", "reachable", "listener", "auth",
         "plistTrusted", "jobFailedOrNotRunning", "staleDefinition", "recoveryEligible",
-        "fingerprint", "detail"});
+        "fingerprint", "detail", "health", "unitState"});
     const auto* status_text = detail::string_at(value.get("status"));
     const auto* listener_text = detail::string_at(value.get("listener"));
     const auto* recovery_eligible = value.get("recoveryEligible");
@@ -239,7 +252,9 @@ std::optional<GatewayEvaluation> gateway_evaluation_from_json(const Json& value)
         || !read_optional(value, "jobFailedOrNotRunning", result.job_failed_or_not_running, &Json::as_bool)
         || !read_optional(value, "staleDefinition", result.stale_definition, &Json::as_bool)
         || !read_optional(value, "fingerprint", result.fingerprint, read_string)
-        || !read_optional(value, "detail", result.detail, read_string)) {
+        || !read_optional(value, "detail", result.detail, read_string)
+        || !read_optional(value, "health", result.health, read_http_status)
+        || !read_optional(value, "unitState", result.unit_state, read_string)) {
         return std::nullopt;
     }
     return result;

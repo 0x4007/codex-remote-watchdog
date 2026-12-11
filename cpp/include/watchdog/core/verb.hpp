@@ -15,8 +15,12 @@ namespace watchdog::core {
 enum class Verb {
     inspect, probe, cycle, validate, validate_all, refresh_profile, adopt, export_profile,
     import_profile, recover, restart_daemon, logs, update, config_ensure, gateway_reload,
-    gateway_pool, gateway_pool_repair,
+    gateway_pool, gateway_pool_repair, gateway_ensure, gateway_restart,
 };
+
+[[nodiscard]] constexpr bool is_gateway_service_verb(Verb verb) noexcept {
+    return verb == Verb::gateway_ensure || verb == Verb::gateway_restart;
+}
 
 // Dispatch order is part of the helper capability report.
 inline constexpr std::array ALL_VERBS{
@@ -24,6 +28,7 @@ inline constexpr std::array ALL_VERBS{
     Verb::refresh_profile, Verb::adopt, Verb::export_profile, Verb::import_profile,
     Verb::recover, Verb::restart_daemon, Verb::logs, Verb::update, Verb::config_ensure,
     Verb::gateway_reload, Verb::gateway_pool, Verb::gateway_pool_repair,
+    Verb::gateway_ensure, Verb::gateway_restart,
 };
 
 enum class VerbNeed {

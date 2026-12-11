@@ -61,7 +61,7 @@ struct HelperRun {
 
 [[nodiscard]] std::string debug_string(const HelperRun& run);
 
-enum class GatewayReadKind { models, auth_status, admin_identity, admin_capacity, upstream_health };
+enum class GatewayReadKind { models, auth_status, admin_identity, admin_capacity, upstream_health, health };
 enum class NotifyPriority { default_priority, high, urgent };
 [[nodiscard]] std::string_view as_str(NotifyPriority priority) noexcept;
 [[nodiscard]] std::optional<NotifyPriority> parse_notify_priority(std::string_view text) noexcept;
@@ -220,6 +220,15 @@ struct GatewayListenerRead {
 struct GatewayJobRead {
     bool operator==(const GatewayJobRead&) const = default;
 };
+struct GatewayUnitRead {
+    bool operator==(const GatewayUnitRead&) const = default;
+};
+struct GatewayEnsureStart {
+    bool operator==(const GatewayEnsureStart&) const = default;
+};
+struct GatewayRestart {
+    bool operator==(const GatewayRestart&) const = default;
+};
 struct BoundSocketRead {
     std::uint32_t daemon_pid;
     bool operator==(const BoundSocketRead&) const = default;
@@ -248,7 +257,8 @@ using FixedOperation = std::variant<
     fixed::NativeRemoteEnable, fixed::NativeRemoteRecover, fixed::NativeRemoteStop,
     fixed::CodexUpdate, fixed::DaemonLauncher, fixed::GatewayListenerRead, fixed::GatewayJobRead,
     fixed::BoundSocketRead, fixed::PublishBoundSocket, fixed::ClearStalePrimarySocket,
-    fixed::MacGatewayDefinitionReload, fixed::ExternalOnlyGatewayPoolRepair>;
+    fixed::MacGatewayDefinitionReload, fixed::ExternalOnlyGatewayPoolRepair,
+    fixed::GatewayUnitRead, fixed::GatewayEnsureStart, fixed::GatewayRestart>;
 
 class RuntimePort {
 public:

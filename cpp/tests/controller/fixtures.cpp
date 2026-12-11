@@ -131,7 +131,7 @@ core::HelperRun cycle_run(std::string_view report_status, std::string_view relay
         {"validations", std::move(validations)},
         {"verbs", core::JsonArray{"cycle", "inspect", "probe", "validate", "validate-all", "refresh-profile",
              "recover", "restart-daemon", "logs", "update", "config-ensure", "gateway-reload", "gateway-pool",
-             "gateway-pool-repair", "adopt", "export", "import"}},
+             "gateway-pool-repair", "gateway-ensure", "gateway-restart", "adopt", "export", "import"}},
         {"credentialPolicy", "host-local"}, {"accessSharing", "access-only-v1"}};
     if (gw) fields.emplace_back("gateway", std::move(*gw));
     if (pool) fields.emplace_back("pool", std::move(*pool));

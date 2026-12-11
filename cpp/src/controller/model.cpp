@@ -130,7 +130,8 @@ ValidationVerdict verdict(const Json& value) {
             http_status(value, "httpStatus"), text(value, "detail")};
 }
 
-CycleObservation observe_operation(const core::HelperRun& run, core::Verb expected) {
+CycleObservation observe_operation(const core::HelperRun& run, core::Verb expected,
+                                   std::optional<core::HostId> host = {}) {
     CycleObservation parsed;
     auto& observed = parsed.observation;
     if (run.process.code == 255) {
@@ -157,7 +158,11 @@ CycleObservation observe_operation(const core::HelperRun& run, core::Verb expect
             if (auto id = profile_id(item)) observed.validations.insert_or_assign(*id, verdict(item));
         }
     }
-    if (const auto* gateway = core::find(fields, "gateway")) observed.gateway = parse_gateway(*gateway);
+    const auto* reported_host = core::find(fields, "host");
+    if (const auto* gateway = core::find(fields, "gateway");
+        gateway && (!host || !reported_host || text(reported_host) == core::as_str(*host))) {
+        observed.gateway = parse_gateway(*gateway);
+    }
     if (const auto* pool = core::find(fields, "pool")) observed.pool = parse_pool(*pool);
     if (const auto* list = core::find(fields, "poolLineage"); list && list->as_array()) {
         for (const auto& item : *list->as_array()) {
@@ -221,10 +226,18 @@ std::string_view as_str(PoolState value) {
 std::string_view as_str(GatewayStatus value) { return gateway_names.at(static_cast<std::size_t>(value)); }
 std::string_view as_str(GatewayListenerState value) { return listener_names.at(static_cast<std::size_t>(value)); }
 
-CycleObservation observe_host(const core::HelperRun& run) { return observe_operation(run, core::Verb::cycle); }
+CycleObservation observe_host(const core::HelperRun& run, std::optional<core::HostId> host) {
+    return observe_operation(run, core::Verb::cycle, host);
+}
 CycleObservation observe_probe(const core::HelperRun& run) { return observe_operation(run, core::Verb::probe); }
 Observation observation_for(core::ExecutionTarget target, CycleObservation parsed) {
     parsed.observation.target = target;
+    auto& gateway = parsed.observation.gateway;
+    // Helpers predating the lsof fix can still report an outage alongside a successful /health.
+    if (target.remote_host() == core::HostId::vps && gateway && gateway->health == 200 &&
+        gateway->status == GatewayStatus::unavailable && gateway->listener == GatewayListenerState::absent) {
+        gateway->status = GatewayStatus::ok;
+    }
     return std::move(parsed.observation);
 }
 Observation failed_observation(core::ExecutionTarget target, core::ProbeStatus status) {
@@ -286,11 +299,12 @@ std::optional<GatewayEvaluation> parse_gateway(const Json& value) {
     const auto* auth = value.get("auth");
     return GatewayEvaluation{*status, boolean(value, "applicable"), boolean(value, "reachable"),
         enum_field<GatewayListenerState>(value, "listener", listener_names).value_or(GatewayListenerState::unknown),
+        http_status(value, "health"), text(value, "unitState"),
         auth ? gateway_auth_facts(*auth) : std::nullopt,
         boolean(value, "plistTrusted"), boolean(value, "jobFailedOrNotRunning"),
         boolean(value, "staleDefinition"), boolean(value, "recoveryEligible").value_or(false),
         text(value, "fingerprint"), text(value, "detail"),
-        extras(value, {"status", "applicable", "reachable", "listener", "auth", "plistTrusted",
+        extras(value, {"status", "applicable", "reachable", "listener", "health", "unitState", "auth", "plistTrusted",
                        "jobFailedOrNotRunning", "staleDefinition", "recoveryEligible", "fingerprint", "detail"})};
 }
 

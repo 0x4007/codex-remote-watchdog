@@ -44,6 +44,8 @@ inline bool needs_account_discovery(core::Verb verb) {
         case config_ensure:
         case gateway_reload:
         case gateway_pool:
+        case gateway_ensure:
+        case gateway_restart:
             // These unscoped grants use fixed paths and do not consume account identity.
             return false;
         default:

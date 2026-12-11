@@ -126,6 +126,26 @@ TEST_CASE("a_missing_endpoint_grant_is_denied_before_transport") {
     CHECK(traffic->requests == 0);
 }
 
+TEST_CASE("other loopback grants cannot send the service health request") {
+    for (const auto& [target, helper] : {
+             std::pair{fixture_target(), core::Verb::gateway_pool},
+             std::pair{core::ExecutionTarget::local_pi(), core::Verb::cycle}}) {
+        const auto grant = worker_grant(target, PlatformRole::helper, verb(helper));
+        REQUIRE(grant);
+        REQUIRE(grant->allows_endpoint(EndpointKind::gateway_read));
+        auto traffic = std::make_shared<Traffic>();
+        with_broker(Supervisor::fixture(*grant, fixture_release("/tmp/fixture-release", target),
+                                        std::make_unique<RecordingTransport>(traffic)),
+            [](BrokerRuntime& runtime) {
+                REQUIRE(runtime.bootstrap("fixture"));
+                check_error(runtime.network(core::network::GatewayRead{core::GatewayReadKind::health}),
+                            RuntimeError::denied);
+            });
+        CHECK(traffic->requests == 0);
+        CHECK(traffic->admin_lookups == 0);
+    }
+}
+
 TEST_CASE("first_request_must_authenticate_with_the_launch_nonce") {
     const auto target = core::ExecutionTarget::remote(core::HostId::vps);
     const auto grant = worker_grant(target, PlatformRole::controller);

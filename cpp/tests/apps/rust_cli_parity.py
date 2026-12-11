@@ -56,11 +56,9 @@ def compare(cpp, rust, work):
         ["refresh-profile", "pavlovcik"], ["adopt"], ["export", "primary"],
         ["import", "primary", "-", "f" * 16], ["recover"], ["restart-daemon"], ["logs", "40"],
         ["update"], ["config-ensure"], ["gateway-reload"], ["gateway-pool"], ["gateway-pool-repair"],
+        ["gateway-ensure"], ["gateway-restart"],
     ):
         same("run-helper", args, 78, env=worker)
-    for verb in ("gateway-ensure", "gateway-restart"):
-        assert run(cpp, "run-helper", [verb], env=worker) == (64, b"", b"")
-        assert run(rust, "run-helper", [verb], env=worker)[0] == 78
     same("watchdog-platform-canary", [], 64)
     same("watchdog-platform-canary", ["broker-bootstrap"], 64)
     same("watchdog-platform-canary", ["exec", "/usr/bin/true"], 0)

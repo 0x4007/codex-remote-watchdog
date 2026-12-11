@@ -23,7 +23,7 @@ using namespace std::literals;
 constexpr std::array required_verbs{
     Verb::cycle, Verb::inspect, Verb::probe, Verb::validate, Verb::validate_all,
     Verb::refresh_profile, Verb::recover, Verb::restart_daemon, Verb::logs, Verb::update,
-    Verb::config_ensure, Verb::gateway_reload, Verb::gateway_pool};
+    Verb::config_ensure, Verb::gateway_reload, Verb::gateway_pool, Verb::gateway_ensure, Verb::gateway_restart};
 
 template<typename T>
 const T* present(const core::PresentOption<T>& value) {
@@ -211,7 +211,7 @@ core::Result<CycleSummary, ControllerError> run_cycle(const state::StateStorePor
         const auto admitted = clock.wall_ms();
         const auto run = invoke(runtime, target, HelperInvocation::make(Verb::cycle),
                                 std::chrono::milliseconds(core::SSH_DEADLINE_MS));
-        auto parsed = run ? observe_host(*run) : CycleObservation{failed_observation(target,
+        auto parsed = run ? observe_host(*run, host) : CycleObservation{failed_observation(target,
             status_for_runtime_error(run.error())), std::nullopt};
         degraded |= parsed.aggregate_ok == false || parsed.observation.status != ProbeStatus::ok;
         auto observation = observation_for(target, std::move(parsed));

@@ -69,7 +69,7 @@ std::string_view need_name(VerbNeed need) {
     return {};
 }
 
-std::set<Kind> fixed_operations_for(Verb verb) {
+std::set<Kind> fixed_operations_for(Verb verb, std::optional<core::HostId> host) {
     switch (verb) {
         case Verb::inspect:
         case Verb::validate:
@@ -84,9 +84,12 @@ std::set<Kind> fixed_operations_for(Verb verb) {
             return {};
         case Verb::probe:
             return {Kind::version_cli, Kind::version_managed};
-        case Verb::cycle:
-            return {Kind::version_cli, Kind::version_managed, Kind::gateway_listener_read,
-                    Kind::gateway_job_read};
+        case Verb::cycle: {
+            std::set reads{Kind::version_cli, Kind::version_managed, Kind::gateway_listener_read,
+                           Kind::gateway_job_read};
+            if (host == core::HostId::vps) reads.insert(Kind::gateway_unit_read);
+            return reads;
+        }
         case Verb::recover:
             return {Kind::version_cli, Kind::version_managed, Kind::daemon_launcher,
                     Kind::native_remote_enable, Kind::native_remote_recover, Kind::bound_socket_read,
@@ -102,6 +105,11 @@ std::set<Kind> fixed_operations_for(Verb verb) {
                     Kind::mac_gateway_definition_reload};
         case Verb::gateway_pool_repair:
             return {Kind::external_only_gateway_pool_repair};
+        case Verb::gateway_ensure:
+        case Verb::gateway_restart:
+            if (!host) return {};
+            return {*host == core::HostId::mac ? Kind::gateway_job_read : Kind::gateway_unit_read,
+                    verb == Verb::gateway_ensure ? Kind::gateway_ensure_start : Kind::gateway_restart};
     }
     return {};
 }
@@ -133,6 +141,8 @@ std::vector<ProfileId> read_profiles_for(const std::optional<HelperInvocation>& 
     }
     switch (invocation->verb()) {
         case Verb::logs:
+        case Verb::gateway_ensure:
+        case Verb::gateway_restart:
             return {};
         case Verb::inspect:
         case Verb::probe:
@@ -275,8 +285,8 @@ core::Result<HelperInvocation, PlatformError> helper_entry_arguments(
     return std::move(*invocation);
 }
 
-std::array<FixedOperation, 2> cycle_read_operations() {
-    return {core::fixed::GatewayListenerRead{}, core::fixed::GatewayJobRead{}};
+std::array<FixedOperation, 3> cycle_read_operations() {
+    return {core::fixed::GatewayListenerRead{}, core::fixed::GatewayJobRead{}, core::fixed::GatewayUnitRead{}};
 }
 
 FixedOperationKind fixed_operation_kind(const FixedOperation& operation) {
@@ -293,6 +303,9 @@ FixedOperationKind fixed_operation_kind(const FixedOperation& operation) {
         [](const DaemonLauncher&) { return Kind::daemon_launcher; },
         [](const GatewayListenerRead&) { return Kind::gateway_listener_read; },
         [](const GatewayJobRead&) { return Kind::gateway_job_read; },
+        [](const GatewayUnitRead&) { return Kind::gateway_unit_read; },
+        [](const GatewayEnsureStart&) { return Kind::gateway_ensure_start; },
+        [](const GatewayRestart&) { return Kind::gateway_restart; },
         [](const BoundSocketRead&) { return Kind::bound_socket_read; },
         [](const PublishBoundSocket&) { return Kind::publish_bound_socket; },
         [](const ClearStalePrimarySocket&) { return Kind::clear_stale_primary_socket; },
@@ -310,7 +323,7 @@ std::span<const VerbNeed> fixed_operation_needs(const FixedOperation& operation)
     static constexpr std::array read{service_read};
     static constexpr std::array bound{process_table};
     static constexpr std::array publish{socket, process_table};
-    static constexpr std::array reload{service_tools};
+    static constexpr std::array service{service_tools};
     static constexpr std::array pool{codex_credentials_read, codex_credentials_write, script_root,
                                      script_write, interpreter, loopback, chatgpt};
     switch (fixed_operation_kind(operation)) {
@@ -324,11 +337,14 @@ std::span<const VerbNeed> fixed_operation_needs(const FixedOperation& operation)
         case Kind::codex_update: return update;
         case Kind::daemon_launcher: return launch;
         case Kind::gateway_listener_read:
+        case Kind::gateway_unit_read:
         case Kind::gateway_job_read: return read;
         case Kind::bound_socket_read: return bound;
         case Kind::publish_bound_socket:
         case Kind::clear_stale_primary_socket: return publish;
-        case Kind::mac_gateway_definition_reload: return reload;
+        case Kind::gateway_ensure_start:
+        case Kind::gateway_restart:
+        case Kind::mac_gateway_definition_reload: return service;
         case Kind::external_only_gateway_pool_repair: return pool;
     }
     return {};
@@ -347,6 +363,9 @@ std::string_view fixed_operation_name(const FixedOperation& operation) {
         case Kind::daemon_launcher: return "daemon-launcher";
         case Kind::gateway_listener_read: return "gateway-listener-read";
         case Kind::gateway_job_read: return "gateway-job-read";
+        case Kind::gateway_unit_read: return "gateway-unit-read";
+        case Kind::gateway_ensure_start: return "gateway-ensure-start";
+        case Kind::gateway_restart: return "gateway-restart";
         case Kind::bound_socket_read: return "bound-socket-read";
         case Kind::publish_bound_socket: return "publish-bound-socket";
         case Kind::clear_stale_primary_socket: return "clear-stale-primary-socket";
@@ -420,7 +439,7 @@ core::Result<WorkerGrant, PlatformError> WorkerGrant::build(
         if (needs(VerbNeed::loopback)) {
             grant.endpoints_.insert(EndpointKind::gateway_read);
         }
-        grant.fixed_operations_ = fixed_operations_for(*verb);
+        grant.fixed_operations_ = fixed_operations_for(*verb, target.remote_host());
         grant.rpc_profiles_ = rpc_profiles_for(*call, grant.needs_);
     } else {
         return invalid_entrypoint;
