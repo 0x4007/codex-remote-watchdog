@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdlib>
+#include <cstring>
 #include <iterator>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -27,6 +29,7 @@ const ProfileId primary = ProfileId::parse("primary").value();
 const ProfileId pavlovcik = ProfileId::parse("pavlovcik").value();
 const std::array profiles{primary, pavlovcik};
 constexpr PlatformError invalid_entrypoint{PlatformErrorKind::invalid_entrypoint};
+constexpr PlatformError unresolved{PlatformErrorKind::unresolved};
 
 std::vector<VerbNeed> helper_needs(Verb verb) {
     const auto declared = core::verb_needs(verb);
@@ -115,7 +118,7 @@ std::set<Kind> fixed_operations_for(Verb verb, std::optional<core::HostId> host)
 }
 
 std::set<ProfileId> rpc_profiles_for(const HelperInvocation& invocation,
-                                    std::span<const VerbNeed> needs) {
+                                    std::span<const VerbNeed> needs, std::span<const ProfileId> active) {
     if (invocation.verb() == Verb::adopt) {
         return {primary};
     }
@@ -123,7 +126,7 @@ std::set<ProfileId> rpc_profiles_for(const HelperInvocation& invocation,
         if (const auto& selected = invocation.profile()) {
             return {*selected};
         }
-        return {profiles.begin(), profiles.end()};
+        return {active.begin(), active.end()};
     }
     if (std::ranges::find(needs, VerbNeed::socket) != needs.end()) {
         return {invocation.profile().value_or(primary)};
@@ -132,9 +135,9 @@ std::set<ProfileId> rpc_profiles_for(const HelperInvocation& invocation,
 }
 
 std::vector<ProfileId> read_profiles_for(const std::optional<HelperInvocation>& invocation,
-                                         PlatformRole role) {
+                                         PlatformRole role, std::span<const ProfileId> active) {
     if (role == PlatformRole::controller) {
-        return {profiles.begin(), profiles.end()};
+        return {active.begin(), active.end()};
     }
     if (!invocation) {
         return {};
@@ -148,7 +151,7 @@ std::vector<ProfileId> read_profiles_for(const std::optional<HelperInvocation>& 
         case Verb::probe:
         case Verb::cycle:
         case Verb::validate_all:
-            return {profiles.begin(), profiles.end()};
+            return {active.begin(), active.end()};
         case Verb::validate:
         case Verb::refresh_profile:
         case Verb::export_profile:
@@ -172,6 +175,33 @@ bool has_path_prefix(const fs::path& path, const fs::path& prefix) {
 }
 
 }  // namespace
+
+bool uses_account_snapshot(Verb verb) noexcept {
+    switch (verb) {
+        case Verb::inspect:
+        case Verb::probe:
+        case Verb::cycle:
+        case Verb::validate:
+        case Verb::validate_all:
+        case Verb::refresh_profile:
+        case Verb::adopt:
+        case Verb::export_profile:
+        case Verb::import_profile:
+        case Verb::restart_daemon:
+        case Verb::gateway_pool_repair:
+            return true;
+        case Verb::logs:
+        case Verb::update:
+        case Verb::recover:
+        case Verb::config_ensure:
+        case Verb::gateway_reload:
+        case Verb::gateway_pool:
+        case Verb::gateway_ensure:
+        case Verb::gateway_restart:
+            return false;
+    }
+    return true;
+}
 
 std::string_view as_str(PlatformRole role) noexcept {
     switch (role) {
@@ -252,7 +282,8 @@ HelperContext::HelperContext(core::ExecutionTarget target, fs::path home,
 
 core::Result<HelperContext, PlatformError> HelperContext::from_platform(
     core::ExecutionTarget target, fs::path home, core::NativeIdentity identity,
-    EnforcedCapabilities capabilities, HelperInvocation invocation) {
+    EnforcedCapabilities capabilities, HelperInvocation invocation,
+    std::optional<accounts::AccountSnapshot> snapshot) {
     if (identity.protocol_version != core::NATIVE_PROTOCOL_VERSION) {
         return PlatformError{PlatformErrorKind::mixed_protocol_identity};
     }
@@ -265,8 +296,15 @@ core::Result<HelperContext, PlatformError> HelperContext::from_platform(
             CapabilityDenial{std::string(core::as_str(invocation.verb())), missing.front(),
                              ConfinementBackend::none, "required capability is absent"}};
     }
-    return HelperContext(target, std::move(home), std::move(identity), std::move(capabilities),
-                         std::move(invocation));
+    if (snapshot && invocation.profile() &&
+        std::ranges::find(snapshot->profiles(), *invocation.profile(), &accounts::Profile::id)
+            == snapshot->profiles().end()) {
+        return unresolved;
+    }
+    HelperContext context(target, std::move(home), std::move(identity), std::move(capabilities),
+                          std::move(invocation));
+    context.account_snapshot_ = std::move(snapshot);
+    return context;
 }
 
 core::Result<void, PlatformError> controller_entry_arguments(std::span<const std::string> args) {
@@ -411,10 +449,38 @@ fs::path WorkerGrant::profile_socket(const ProfileId& profile) const {
     return paths ? paths->socket_path : core::profile_socket(home_, profile);
 }
 
+bool WorkerGrant::missing_account_snapshot() const noexcept {
+    if (snapshot_refused_) return true;
+    if (role_ != PlatformRole::helper || !invocation_ || target_.remote_host() != core::HostId::mac ||
+        !uses_account_snapshot(invocation_->verb()) || account_snapshot_) {
+        return false;
+    }
+#ifndef NDEBUG
+    // Raw grants at a synthetic home also launch the fixed Rust and canary
+    // fixture workers, which have their own admission protocol.
+    return home_.native() == target_.home();
+#else
+    return true;
+#endif
+}
+
 core::Result<WorkerGrant, PlatformError> WorkerGrant::build(
     core::ExecutionTarget target, PlatformRole role, std::optional<HelperInvocation> invocation,
-    fs::path trusted_home, const accounts::Profile* selected_profile) {
+    fs::path trusted_home, const accounts::Profile* selected_profile,
+    std::optional<accounts::AccountSnapshot> snapshot) {
     WorkerGrant grant(target, role, std::move(invocation), std::move(trusted_home));
+    std::vector<ProfileId> discovered;
+    std::span<const ProfileId> active = profiles;
+    if (snapshot) {
+        for (const auto& profile : snapshot->profiles()) {
+            discovered.push_back(profile.id);
+        }
+        active = discovered;
+        grant.account_snapshot_ = std::move(snapshot);
+    }
+    const auto admitted = [&](const ProfileId& id) {
+        return !grant.account_snapshot_ || std::ranges::find(active, id) != active.end();
+    };
     if (selected_profile) {
         grant.selected_profile_paths_ = ProfilePaths{
             selected_profile->config_home, selected_profile->auth_path, selected_profile->socket_path};
@@ -440,7 +506,8 @@ core::Result<WorkerGrant, PlatformError> WorkerGrant::build(
             grant.endpoints_.insert(EndpointKind::gateway_read);
         }
         grant.fixed_operations_ = fixed_operations_for(*verb, target.remote_host());
-        grant.rpc_profiles_ = rpc_profiles_for(*call, grant.needs_);
+        grant.rpc_profiles_ = rpc_profiles_for(*call, grant.needs_, active);
+        std::erase_if(grant.rpc_profiles_, [&](const ProfileId& id) { return !admitted(id); });
     } else {
         return invalid_entrypoint;
     }
@@ -450,33 +517,45 @@ core::Result<WorkerGrant, PlatformError> WorkerGrant::build(
     std::set<fs::path> read_roots;
     std::set<fs::path> write_roots;
     if (needs(VerbNeed::codex_credentials_read)) {
-        for (const auto& profile : read_profiles_for(call, role)) {
-            read_roots.insert(grant.profile_config_home(profile));
+        for (const auto& profile : read_profiles_for(call, role, active)) {
+            if (admitted(profile)) {
+                read_roots.insert(grant.profile_config_home(profile));
+            }
         }
         read_roots.insert(state);
-        read_roots.insert(grant.profile_config_home(primary) / "app-server-daemon");
+        if (admitted(primary)) {
+            read_roots.insert(grant.profile_config_home(primary) / "app-server-daemon");
+        }
     }
     if (needs(VerbNeed::codex_credentials_write)) {
         if (call && call->profile()) {
             write_roots.insert(grant.profile_config_home(*call->profile()));
         } else if (verb == Verb::config_ensure || verb == Verb::adopt ||
                    verb == Verb::gateway_pool_repair) {
-            write_roots.insert(core::profile_config_home(home, primary));
+            if (admitted(primary)) {
+                write_roots.insert(core::profile_config_home(home, primary));
+            }
         } else {
-            for (const auto& profile : profiles) {
+            for (const auto& profile : active) {
                 write_roots.insert(core::profile_config_home(home, profile));
             }
         }
         write_roots.insert(state);
     }
     const auto host = target.remote_host();
-    const auto gateway = host ? core::host_config(*host).gateway_repo : "/var/empty";
+    fs::path gateway = host ? core::host_config(*host).gateway_repo : "/var/empty";
+    fs::path gateway_plist = GATEWAY_PLIST_PATH;
+    if (grant.account_snapshot_ && host == core::HostId::mac) {
+        const fs::path host_home = target.home();
+        gateway = home / gateway.lexically_relative(host_home);
+        gateway_plist = home / gateway_plist.lexically_relative(host_home);
+    }
     if (needs(VerbNeed::script_root)) {
         read_roots.emplace(gateway);
     }
     if (host == core::HostId::mac && needs(VerbNeed::service_read) &&
         (verb == Verb::cycle || verb == Verb::gateway_reload)) {
-        read_roots.emplace(GATEWAY_PLIST_PATH);
+        read_roots.insert(gateway_plist);
     }
     if (needs(VerbNeed::script_write)) {
         write_roots.emplace(gateway);
@@ -488,7 +567,7 @@ core::Result<WorkerGrant, PlatformError> WorkerGrant::build(
     grant.read_roots_.assign(read_roots.begin(), read_roots.end());
     grant.write_roots_.assign(write_roots.begin(), write_roots.end());
     grant.metadata_profiles_ = grant.rpc_profiles_;
-    if (role != PlatformRole::controller && verb == Verb::inspect) {
+    if (role != PlatformRole::controller && verb == Verb::inspect && admitted(primary)) {
         grant.metadata_profiles_.insert(primary);
     }
     const auto validated = validate_grant_paths(grant);
@@ -548,38 +627,76 @@ bool allow_missing_primary_import(const fs::path& home, const fs::path& state,
 }  // namespace
 
 core::Result<WorkerGrant, PlatformError> WorkerGrant::admit_at(
-    fs::path home, core::ExecutionTarget target, std::span<const std::string> args) {
+    fs::path home, core::ExecutionTarget target, std::span<const std::string> args, bool use_snapshot) {
     auto invocation = helper_entry_arguments(args);
     if (!invocation) {
         return invocation.error();
     }
-    if (!invocation->profile()) {
+    const bool capture = use_snapshot && uses_account_snapshot(invocation->verb());
+    if (!capture && !invocation->profile()) {
         return build(target, PlatformRole::helper, std::move(*invocation), std::move(home), nullptr);
     }
     const auto state = core::state_root(home);
-    const auto registry = accounts::AccountRegistry::discover(home, state);
-    auto admitted = HelperInvocation::parse(args, registry.profiles);
-    if (!admitted) {
-        if (invocation->verb() != Verb::import_profile || invocation->profile() != primary
-            || invocation->expected_sha256() || !allow_missing_primary_import(home, state, registry)) {
+    if (capture && !trusted_state_ancestry(home, state)) {
+        return unresolved;
+    }
+    const auto registry = capture ? accounts::AccountRegistry::discover_for_snapshot(home, state)
+                                  : accounts::AccountRegistry::discover(home, state);
+    const accounts::Profile* selected = nullptr;
+    bool first_import = false;
+    if (invocation->profile()) {
+        const auto it = std::ranges::find(registry.profiles, *invocation->profile(), &accounts::Profile::id);
+        if (it != registry.profiles.end() && !it->retired) {
+            selected = &*it;
+        } else if (invocation->verb() == Verb::import_profile && invocation->profile() == primary &&
+                   !invocation->expected_sha256() && allow_missing_primary_import(home, state, registry)) {
+            if (capture && !accounts::AccountSnapshot::primary_creation_allowed(home, state)) {
+                return invalid_entrypoint;
+            }
+            first_import = true;
+        } else if (!capture || registry.complete) {
             return invalid_entrypoint;
         }
-        return build(target, PlatformRole::helper, std::move(*invocation), std::move(home), nullptr);
     }
-    const auto selected = std::ranges::find(registry.profiles, *admitted->profile(), &accounts::Profile::id);
-    return build(target, PlatformRole::helper, std::move(*admitted), std::move(home), &*selected);
+    std::optional<accounts::AccountSnapshot> snapshot;
+    if (capture) {
+        snapshot = accounts::AccountSnapshot::from_discovery(home, registry, first_import);
+        if (!snapshot) {
+            // The public CLI also calls admission before checking stdin and reporting a
+            // displaced release. Preserve those exit codes. No roots or broker capabilities
+            // are issued, and prepare refuses this grant before doing any filesystem work.
+            WorkerGrant refusal(target, PlatformRole::helper, std::move(*invocation), std::move(home));
+            refusal.snapshot_refused_ = true;
+            return refusal;
+        }
+    }
+    return build(target, PlatformRole::helper, std::move(*invocation), std::move(home), selected,
+                 std::move(snapshot));
 }
 
 core::Result<WorkerGrant, PlatformError> admit_helper(core::ExecutionTarget target,
                                                      std::span<const std::string> args) {
-    return WorkerGrant::admit_at(fs::path(target.home()), target, args);
+    return WorkerGrant::admit_at(fs::path(target.home()), target, args,
+                                target.remote_host() == core::HostId::mac);
 }
 
 core::Result<HelperContext, PlatformError> helper_context(core::NativeIdentity identity,
     core::ExecutionTarget target, core::HelperInvocation invocation) {
     const auto capabilities = EnforcedCapabilities(helper_needs(invocation.verb()));
+    std::optional<accounts::AccountSnapshot> snapshot;
+    if (target.remote_host() == core::HostId::mac && uses_account_snapshot(invocation.verb())) {
+        const char* wire = std::getenv(ACCOUNT_SNAPSHOT_ENV);
+        if (wire == nullptr) {
+            return unresolved;
+        }
+        const auto size = ::strnlen(wire, accounts::AccountSnapshot::max_wire_bytes + 1);
+        snapshot = accounts::AccountSnapshot::decode(target.home(), std::string_view(wire, size));
+        if (!snapshot) {
+            return unresolved;
+        }
+    }
     return HelperContext::from_platform(target, fs::path(target.home()), std::move(identity),
-                                        capabilities, std::move(invocation));
+                                        capabilities, std::move(invocation), std::move(snapshot));
 }
 
 core::Result<void, PlatformError> validate_grant_paths(const WorkerGrant& grant) {
@@ -608,7 +725,16 @@ core::Result<void, PlatformError> validate_grant_paths(const WorkerGrant& grant)
 #ifndef NDEBUG
 core::Result<WorkerGrant, PlatformError> admit_helper_for_fixture(fs::path home,
     core::ExecutionTarget target, std::span<const std::string> args) {
-    return WorkerGrant::admit_at(std::move(home), target, args);
+    return WorkerGrant::admit_at(std::move(home), target, args, false);
+}
+
+core::Result<WorkerGrant, PlatformError> admit_helper_snapshot_for_fixture(fs::path home,
+    core::ExecutionTarget target, std::span<const std::string> args) {
+    auto grant = WorkerGrant::admit_at(std::move(home), target, args, target.remote_host() == core::HostId::mac);
+    if (grant && grant->missing_account_snapshot()) {
+        return unresolved;
+    }
+    return grant;
 }
 
 bool WorkerGrant::remove_fixed_for_fixture(FixedOperationKind operation) {

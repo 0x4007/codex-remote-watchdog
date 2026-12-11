@@ -105,6 +105,14 @@ if(WATCHDOG_BUILD_TESTS)
     WATCHDOG_MACOS_POLICY_ROOT="${platform_policies}"
     WATCHDOG_CPP_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
   add_dependencies(watchdog_confinement_tests watchdog_platform_fixture_worker watchdog_platform_fixture_helper)
+  if(APPLE)
+    add_executable(watchdog_account_snapshot_worker "${platform_tests}/account_snapshot_worker.cpp")
+    target_link_libraries(watchdog_account_snapshot_worker PRIVATE
+      watchdog_helper ${platform_test_library} ${platform_tls})
+    target_compile_definitions(watchdog_confinement_tests PRIVATE
+      WATCHDOG_ACCOUNT_SNAPSHOT_WORKER="$<TARGET_FILE:watchdog_account_snapshot_worker>")
+    add_dependencies(watchdog_confinement_tests watchdog_account_snapshot_worker)
+  endif()
   add_test(NAME platform.confinement COMMAND watchdog_confinement_tests)
   set_tests_properties(platform.confinement PROPERTIES TIMEOUT 90)
 

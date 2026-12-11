@@ -1,6 +1,7 @@
 #include <watchdog/accounts/registry.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <dirent.h>
 #include <fcntl.h>
@@ -17,7 +18,13 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr std::string_view profile_prefix = ".codex-";
+constexpr std::string_view primary_id = "primary";
+constexpr std::string_view retired_id = "ubiquity";
 constexpr std::size_t max_profile_id_length = 32;
+constexpr std::string_view snapshot_header = "v1\n";
+constexpr std::string_view snapshot_end = "end\n";
+static_assert(AccountSnapshot::max_wire_bytes == snapshot_header.size() + snapshot_end.size() +
+              AccountSnapshot::max_profiles * (max_profile_id_length + 3));
 
 bool is_lower_alphanumeric(char character) {
     return (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9');
@@ -131,8 +138,16 @@ FileState marker_state(const DirectoryFd& directory_fd, const fs::path& director
 
 using Candidates = std::map<ProfileId, fs::path>;
 
-Candidates find_candidates(const fs::path& home, const DirectoryFd& retired_fd,
-                           const fs::path& retired_path, std::vector<Diagnostic>& diagnostics) {
+enum class DiscoveryMode { registry, snapshot };
+
+struct CandidateScan {
+    Candidates candidates;
+    bool complete = false;
+};
+
+CandidateScan find_candidates(const fs::path& home, const DirectoryFd& retired_fd,
+                              const fs::path& retired_path, std::vector<Diagnostic>& diagnostics,
+                              DiscoveryMode mode) {
     auto home_fd = open_owner_directory(AT_FDCWD, without_trailing_separator(home), home, diagnostics);
     if (home_fd.get() < 0) {
         return {};
@@ -148,7 +163,7 @@ Candidates find_candidates(const fs::path& home, const DirectoryFd& retired_fd,
     const auto close_entries = [](DIR* directory) { closedir(directory); };
     const std::unique_ptr<DIR, decltype(close_entries)> entries(listing, close_entries);
 
-    Candidates candidates;
+    CandidateScan scan;
     std::map<ProfileId, FileState> retirement;
     for (;;) {
         errno = 0;
@@ -157,6 +172,8 @@ Candidates find_candidates(const fs::path& home, const DirectoryFd& retired_fd,
             if (errno != 0) {
                 diagnostics.push_back(
                     {DiagnosticKind::directory_unreadable, home, {errno, std::generic_category()}});
+            } else {
+                scan.complete = true;
             }
             break;
         }
@@ -166,9 +183,12 @@ Candidates find_candidates(const fs::path& home, const DirectoryFd& retired_fd,
             continue;
         }
 
-        const auto id = ProfileId::parse(name == ".codex" ? "primary" : name.substr(profile_prefix.size()));
+        const auto id = ProfileId::parse(name == ".codex" ? primary_id : name.substr(profile_prefix.size()));
         if (!id) {
             diagnostics.push_back({DiagnosticKind::invalid_id, home / name, {}});
+            continue;
+        }
+        if (mode == DiscoveryMode::snapshot && id->value() == retired_id) {
             continue;
         }
 
@@ -189,7 +209,11 @@ Candidates find_candidates(const fs::path& home, const DirectoryFd& retired_fd,
             continue;
         }
 
-        const auto [previous, inserted] = candidates.try_emplace(*id, config_home);
+        if (mode == DiscoveryMode::snapshot && scan.candidates.size() == AccountSnapshot::max_profiles &&
+            !scan.candidates.contains(*id)) {
+            return {};
+        }
+        const auto [previous, inserted] = scan.candidates.try_emplace(*id, config_home);
         if (!inserted) {
             if (name == ".codex") {
                 std::swap(previous->second, config_home);
@@ -197,7 +221,51 @@ Candidates find_candidates(const fs::path& home, const DirectoryFd& retired_fd,
             diagnostics.push_back({DiagnosticKind::duplicate_id, std::move(config_home), {}});
         }
     }
-    return candidates;
+    return scan;
+}
+
+Profile make_profile(const ProfileId& id, const fs::path& config_home, bool silent) {
+    return {id, config_home / "auth.json", config_home,
+            config_home / "app-server-control" / "app-server-control.sock", silent, false};
+}
+
+Profile snapshot_profile(const fs::path& home, const ProfileId& id, bool silent) {
+    const auto directory = id.value() == primary_id ? ".codex" : std::string(profile_prefix) + id.value();
+    return make_profile(id, home / directory, silent);
+}
+
+bool snapshot_id_before(const ProfileId& left, const ProfileId& right) {
+    if (left.value() == primary_id || right.value() == primary_id) {
+        return left.value() == primary_id && right.value() != primary_id;
+    }
+    return left < right;
+}
+
+bool valid_snapshot_root(const fs::path& root) {
+    return root.is_absolute() && root.native().find('\0') == std::string::npos &&
+        std::ranges::none_of(root, [](const fs::path& part) { return part == "." || part == ".."; });
+}
+
+DiscoveryResult discover_profiles(const fs::path& home, const fs::path& state_root, DiscoveryMode mode) {
+    DiscoveryResult result;
+    const auto state_fd = open_owner_directory(AT_FDCWD, without_trailing_separator(state_root),
+                                               state_root, result.diagnostics, true);
+    const auto retired_path = state_root / "retired-accounts";
+    const auto retired_fd = open_marker_directory(state_fd, retired_path, result.diagnostics);
+    const auto scan = find_candidates(home, retired_fd, retired_path, result.diagnostics, mode);
+    result.complete = scan.complete && (retired_fd.get() >= 0 || retired_fd.missing());
+    const auto silent_path = state_root / "silent-accounts";
+    const auto silent_fd = open_marker_directory(state_fd, silent_path, result.diagnostics);
+
+    for (const auto& [id, config_home] : scan.candidates) {
+        const auto silence = marker_state(silent_fd, silent_path, id, result.diagnostics);
+        result.profiles.push_back(make_profile(id, config_home, silence != FileState::absent));
+    }
+
+    std::ranges::sort(result.diagnostics, [](const Diagnostic& lhs, const Diagnostic& rhs) {
+        return std::tie(lhs.path, lhs.kind) < std::tie(rhs.path, rhs.kind);
+    });
+    return result;
 }
 
 }  // namespace
@@ -217,26 +285,113 @@ std::optional<ProfileId> ProfileId::parse(std::string_view value) {
 }
 
 DiscoveryResult AccountRegistry::discover(const fs::path& home, const fs::path& state_root) {
-    DiscoveryResult result;
-    const auto state_fd = open_owner_directory(AT_FDCWD, without_trailing_separator(state_root),
-                                               state_root, result.diagnostics, true);
-    const auto retired_path = state_root / "retired-accounts";
-    const auto retired_fd = open_marker_directory(state_fd, retired_path, result.diagnostics);
-    const auto candidates = find_candidates(home, retired_fd, retired_path, result.diagnostics);
-    const auto silent_path = state_root / "silent-accounts";
-    const auto silent_fd = open_marker_directory(state_fd, silent_path, result.diagnostics);
+    return discover_profiles(home, state_root, DiscoveryMode::registry);
+}
 
-    for (const auto& [id, config_home] : candidates) {
-        const auto silence = marker_state(silent_fd, silent_path, id, result.diagnostics);
-        result.profiles.push_back({id, config_home / "auth.json", config_home,
-                                   config_home / "app-server-control" / "app-server-control.sock",
-                                   silence != FileState::absent, false});
+DiscoveryResult AccountRegistry::discover_for_snapshot(const fs::path& home, const fs::path& state_root) {
+    if (!valid_snapshot_root(home) || !valid_snapshot_root(state_root)) {
+        return {};
+    }
+    return discover_profiles(home, state_root, DiscoveryMode::snapshot);
+}
+
+AccountSnapshot::AccountSnapshot(std::vector<Profile> profiles) : profiles_(std::move(profiles)) {}
+
+bool AccountSnapshot::primary_creation_allowed(const fs::path& home, const fs::path& state_root) {
+    if (!valid_snapshot_root(home) || !valid_snapshot_root(state_root)) return false;
+    const auto relative = state_root.lexically_relative(home);
+    if (relative.empty() || relative == "." || *relative.begin() == "..") return false;
+    const auto trusted = [](const struct stat& info) {
+        return S_ISDIR(info.st_mode) && info.st_uid == ::geteuid() && (info.st_mode & 0022) == 0;
+    };
+    struct stat info{};
+    if (::lstat(home.c_str(), &info) != 0 || !trusted(info) ||
+        ::lstat((home / ".codex").c_str(), &info) != 0 || !trusted(info)) return false;
+    auto parent = home;
+    for (const auto& component : relative / "retired-accounts") {
+        parent /= component;
+        if (::lstat(parent.c_str(), &info) != 0) return errno == ENOENT;
+        if (!trusted(info)) return false;
+    }
+    return ::lstat((parent / primary_id).c_str(), &info) != 0 && errno == ENOENT;
+}
+
+std::optional<AccountSnapshot> AccountSnapshot::from_discovery(const fs::path& home,
+        const DiscoveryResult& discovery, bool include_missing_primary) {
+    if (!valid_snapshot_root(home) || !discovery.complete || discovery.profiles.size() > max_profiles + 1) {
+        return std::nullopt;
+    }
+    const auto canonical = home / ".codex";
+    const auto alias = home / ".codex-primary";
+    const std::array guarded{canonical, canonical / "auth.json", alias, alias / "auth.json"};
+    if (std::ranges::any_of(discovery.diagnostics, [&](const Diagnostic& diagnostic) {
+            return diagnostic.kind == DiagnosticKind::duplicate_id ||
+                   std::ranges::find(guarded, diagnostic.path) != guarded.end();
+        })) {
+        return std::nullopt;
     }
 
-    std::ranges::sort(result.diagnostics, [](const Diagnostic& lhs, const Diagnostic& rhs) {
-        return std::tie(lhs.path, lhs.kind) < std::tie(rhs.path, rhs.kind);
-    });
-    return result;
+    std::vector<Profile> profiles;
+    profiles.reserve(std::min(max_profiles, discovery.profiles.size() + (include_missing_primary ? 1 : 0)));
+    for (const auto& profile : discovery.profiles) {
+        if (profile.id.value() == retired_id) {
+            continue;
+        }
+        auto derived = snapshot_profile(home, profile.id, profile.silent);
+        if (profile != derived || profiles.size() == max_profiles) {
+            return std::nullopt;
+        }
+        profiles.push_back(std::move(derived));
+    }
+    if (include_missing_primary) {
+        if (profiles.size() == max_profiles) {
+            return std::nullopt;
+        }
+        profiles.push_back(snapshot_profile(home, *ProfileId::parse(primary_id), false));
+    }
+    std::ranges::sort(profiles, snapshot_id_before, &Profile::id);
+    if (profiles.empty() || std::ranges::adjacent_find(profiles, {}, &Profile::id) != profiles.end()) {
+        return std::nullopt;
+    }
+    return AccountSnapshot(std::move(profiles));
+}
+
+std::optional<AccountSnapshot> AccountSnapshot::decode(const fs::path& home, std::string_view wire) {
+    if (wire.size() > max_wire_bytes || !wire.starts_with(snapshot_header) ||
+        !wire.ends_with(snapshot_end) || !valid_snapshot_root(home)) {
+        return std::nullopt;
+    }
+    wire.remove_prefix(snapshot_header.size());
+    wire.remove_suffix(snapshot_end.size());
+    std::vector<Profile> profiles;
+    while (!wire.empty()) {
+        const auto line_end = wire.find('\n');
+        if (line_end == std::string_view::npos || line_end < 3 || profiles.size() == max_profiles ||
+            (wire.front() != '0' && wire.front() != '1') || wire[1] != ' ') {
+            return std::nullopt;
+        }
+        const auto id = ProfileId::parse(wire.substr(2, line_end - 2));
+        if (!id || id->value() == retired_id ||
+            (!profiles.empty() && !snapshot_id_before(profiles.back().id, *id))) {
+            return std::nullopt;
+        }
+        profiles.push_back(snapshot_profile(home, *id, wire.front() == '1'));
+        wire.remove_prefix(line_end + 1);
+    }
+    if (profiles.empty()) {
+        return std::nullopt;
+    }
+    return AccountSnapshot(std::move(profiles));
+}
+
+std::string AccountSnapshot::encode() const {
+    std::string wire(snapshot_header);
+    for (const auto& profile : profiles_) {
+        wire += profile.silent ? "1 " : "0 ";
+        wire += profile.id.value();
+        wire += '\n';
+    }
+    return wire.append(snapshot_end);
 }
 
 }  // namespace watchdog::accounts

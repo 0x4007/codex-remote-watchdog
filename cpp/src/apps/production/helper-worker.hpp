@@ -2,7 +2,7 @@
 
 #include "watchdog/credentials/credentials.hpp"
 #include "watchdog/helper/helper.hpp"
-#include "watchdog/platform/platform.hpp"
+#include "watchdog/platform/launch.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -16,8 +16,8 @@ inline constexpr std::string_view retired_profile = "ubiquity";
 class DiscoveredHelperContext final : public helper::HelperContext {
 public:
     DiscoveredHelperContext(const platform::HelperContext& context,
-                            std::vector<accounts::Profile> profiles)
-        : context_(context), profiles_(std::move(profiles)) {}
+                            std::span<const accounts::Profile> profiles)
+        : context_(context), profiles_(profiles) {}
 
     core::ExecutionTarget target() const override { return context_.target(); }
     const std::filesystem::path& home() const override { return context_.home(); }
@@ -27,30 +27,12 @@ public:
 
 private:
     const platform::HelperContext& context_;
-    std::vector<accounts::Profile> profiles_;
+    std::span<const accounts::Profile> profiles_;
 };
 
 inline core::Result<core::Json, core::RuntimeError> encode_access_candidate(
     const credentials::AccessEnvelope& envelope) {
     return credentials::to_json(envelope);
-}
-
-inline bool needs_account_discovery(core::Verb verb) {
-    using enum core::Verb;
-    switch (verb) {
-        case logs:
-        case update:
-        case recover:
-        case config_ensure:
-        case gateway_reload:
-        case gateway_pool:
-        case gateway_ensure:
-        case gateway_restart:
-            // These unscoped grants use fixed paths and do not consume account identity.
-            return false;
-        default:
-            return true;
-    }
 }
 
 inline int dispatch_helper_request(const platform::HelperContext& context,
@@ -63,22 +45,35 @@ inline int dispatch_helper_request(const platform::HelperContext& context,
     if (context.target() == core::ExecutionTarget::local_pi() && verb == core::Verb::update) {
         return platform::UNRESOLVED_BACKEND_EXIT_CODE;
     }
-    auto discovery = needs_account_discovery(verb)
-        ? accounts::AccountRegistry::discover(context.home(), core::state_root(context.home()))
-        : accounts::DiscoveryResult{};
-    const auto home_unreadable = std::ranges::any_of(discovery.diagnostics,
-        [&](const auto& diagnostic) {
-            return diagnostic.path == context.home()
-                && diagnostic.error != std::errc::no_such_file_or_directory;
+    accounts::DiscoveryResult discovery;
+    std::span<const accounts::Profile> profiles;
+    if (const auto& snapshot = context.account_snapshot()) {
+        profiles = snapshot->profiles();
+        const auto& call = context.invocation();
+        if (verb == core::Verb::import_profile && !call.expected_sha256() &&
+            call.profile()->value() == "primary" && !accounts::AccountSnapshot::primary_creation_allowed(
+                context.home(), core::state_root(context.home()))) {
+            return platform::UNRESOLVED_BACKEND_EXIT_CODE;
+        }
+    } else if (platform::uses_account_snapshot(verb)) {
+        if (context.target().remote_host() == core::HostId::mac &&
+            (context.home().native() == context.target().home() || platform::is_worker_process())) {
+            return platform::UNRESOLVED_BACKEND_EXIT_CODE;
+        }
+        discovery = accounts::AccountRegistry::discover(context.home(), core::state_root(context.home()));
+        if (std::ranges::any_of(discovery.diagnostics, [&](const auto& diagnostic) {
+                return diagnostic.path == context.home()
+                    && diagnostic.error != std::errc::no_such_file_or_directory;
+            })) {
+            std::fputs("platform=unresolved stage=account-discovery\n", stderr);
+            return platform::UNRESOLVED_BACKEND_EXIT_CODE;
+        }
+        std::erase_if(discovery.profiles, [](const accounts::Profile& profile) {
+            return profile.id.value() == retired_profile;
         });
-    if (home_unreadable) {
-        std::fputs("platform=unresolved stage=account-discovery\n", stderr);
-        return platform::UNRESOLVED_BACKEND_EXIT_CODE;
+        profiles = discovery.profiles;
     }
-    std::erase_if(discovery.profiles, [](const accounts::Profile& profile) {
-        return profile.id.value() == retired_profile;
-    });
-    const DiscoveredHelperContext helper_context(context, std::move(discovery.profiles));
+    const DiscoveredHelperContext helper_context(context, profiles);
     const auto response = helper::dispatch(helper_context, request, runtime, clock);
     if (!response) {
         using enum helper::HelperErrorKind;

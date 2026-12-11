@@ -99,6 +99,9 @@ public:
     [[nodiscard]] const core::NativeIdentity& identity() const noexcept { return identity_; }
     [[nodiscard]] const EnforcedCapabilities& capabilities() const noexcept { return capabilities_; }
     [[nodiscard]] const core::HelperInvocation& invocation() const noexcept { return invocation_; }
+    [[nodiscard]] const std::optional<accounts::AccountSnapshot>& account_snapshot() const noexcept {
+        return account_snapshot_;
+    }
     bool operator==(const HelperContext&) const = default;
 
 private:
@@ -109,7 +112,8 @@ private:
         core::NativeIdentity, core::ExecutionTarget, core::HelperInvocation);
     [[nodiscard]] static core::Result<HelperContext, PlatformError> from_platform(
         core::ExecutionTarget target, std::filesystem::path home, core::NativeIdentity identity,
-        EnforcedCapabilities capabilities, core::HelperInvocation invocation);
+        EnforcedCapabilities capabilities, core::HelperInvocation invocation,
+        std::optional<accounts::AccountSnapshot> snapshot = std::nullopt);
     HelperContext(core::ExecutionTarget target, std::filesystem::path home,
                   core::NativeIdentity identity, EnforcedCapabilities capabilities,
                   core::HelperInvocation invocation);
@@ -119,7 +123,11 @@ private:
     core::NativeIdentity identity_;
     EnforcedCapabilities capabilities_;
     core::HelperInvocation invocation_;
+    std::optional<accounts::AccountSnapshot> account_snapshot_;
 };
+
+inline constexpr char ACCOUNT_SNAPSHOT_ENV[] = "WATCHDOG_ACCOUNT_SNAPSHOT";
+[[nodiscard]] bool uses_account_snapshot(core::Verb verb) noexcept;
 
 [[nodiscard]] core::Result<void, PlatformError> controller_entry_arguments(
     std::span<const std::string> args);
@@ -159,6 +167,10 @@ public:
         return invocation_;
     }
     [[nodiscard]] const std::vector<core::VerbNeed>& needs() const noexcept { return needs_; }
+    [[nodiscard]] const std::optional<accounts::AccountSnapshot>& account_snapshot() const noexcept {
+        return account_snapshot_;
+    }
+    [[nodiscard]] bool missing_account_snapshot() const noexcept;
     [[nodiscard]] const std::vector<std::filesystem::path>& read_roots() const noexcept {
         return read_roots_;
     }
@@ -206,15 +218,18 @@ private:
         std::vector<std::filesystem::path>);
     friend core::Result<WorkerGrant, PlatformError> admit_helper_for_fixture(
         std::filesystem::path, core::ExecutionTarget, std::span<const std::string>);
+    friend core::Result<WorkerGrant, PlatformError> admit_helper_snapshot_for_fixture(
+        std::filesystem::path, core::ExecutionTarget, std::span<const std::string>);
 #endif
     WorkerGrant(core::ExecutionTarget target, PlatformRole role,
                 std::optional<core::HelperInvocation> invocation, std::filesystem::path home);
     [[nodiscard]] static core::Result<WorkerGrant, PlatformError> build(
         core::ExecutionTarget target, PlatformRole role,
         std::optional<core::HelperInvocation> invocation, std::filesystem::path home,
-        const accounts::Profile* selected_profile);
+        const accounts::Profile* selected_profile, std::optional<accounts::AccountSnapshot> snapshot = {});
     [[nodiscard]] static core::Result<WorkerGrant, PlatformError> admit_at(
-        std::filesystem::path home, core::ExecutionTarget target, std::span<const std::string> args);
+        std::filesystem::path home, core::ExecutionTarget target, std::span<const std::string> args,
+        bool use_snapshot);
 
     struct ProfilePaths {
         std::filesystem::path config_home;
@@ -229,6 +244,8 @@ private:
     PlatformRole role_;
     std::optional<core::HelperInvocation> invocation_;
     std::optional<ProfilePaths> selected_profile_paths_;
+    std::optional<accounts::AccountSnapshot> account_snapshot_;
+    bool snapshot_refused_ = false;
     std::vector<core::VerbNeed> needs_;
     std::vector<std::filesystem::path> read_roots_;
     std::vector<std::filesystem::path> write_roots_;
@@ -249,7 +266,11 @@ private:
 [[nodiscard]] core::Result<void, PlatformError> validate_grant_paths(const WorkerGrant& grant);
 
 #ifndef NDEBUG
+// Generic broker fixtures can exercise Linux alias admission on either kernel.
 [[nodiscard]] core::Result<WorkerGrant, PlatformError> admit_helper_for_fixture(
+    std::filesystem::path home, core::ExecutionTarget target, std::span<const std::string> args);
+// Use the production target's account admission with a disposable home.
+[[nodiscard]] core::Result<WorkerGrant, PlatformError> admit_helper_snapshot_for_fixture(
     std::filesystem::path home, core::ExecutionTarget target, std::span<const std::string> args);
 
 [[nodiscard]] WorkerGrant grant_for_fixture(

@@ -123,6 +123,123 @@ TEST_CASE("inspect_has_primary_metadata_visibility_but_no_rpc_permission") {
     CHECK(probe.allows_socket_metadata(primary));
 }
 
+TEST_CASE("mac_account_admission_preserves_rust_profile_grants") {
+    const test::TempDirectory fixture("wd-account-grants-");
+    const auto home = fs::canonical(fixture.path());
+    const auto main = home / ".codex";
+    const auto alternate = home / ".codex-pavlovcik";
+    const auto daemon_log = main / "app-server-daemon";
+    const auto state = home / ".local/state/codex-remote-watchdog";
+    const auto gateway = home / "repos/ubiquity/ai.ubq.fi";
+    const auto plist = home / "Library/LaunchAgents/com.ubiquity.ai.local.plist";
+    for (const auto& config : {main, alternate}) {
+        fs::create_directory(config);
+        test::write(config / "auth.json", "{}");
+    }
+
+    // Rust read_profiles_for, finish_grant and rpc_profiles_for, with the
+    // exact inspect metadata exception pinned by platform_grants.rs.
+    struct Case {
+        HelperInvocation call;
+        std::vector<fs::path> reads;
+        std::vector<fs::path> writes;
+        std::set<ProfileId> rpc;
+        std::set<ProfileId> metadata;
+    };
+    const std::array cases{
+        Case{invocation(Verb::inspect), {main, alternate}, {}, {}, {primary}},
+        Case{invocation(Verb::probe), {main, alternate}, {}, {primary}, {primary}},
+        Case{invocation(Verb::cycle), {main, alternate, plist}, {}, {primary}, {primary}},
+        Case{invocation(Verb::validate_all), {main, alternate}, {}, {}, {}},
+        Case{HelperInvocation::make(Verb::validate, pavlovcik).value(), {alternate}, {}, {}, {}},
+        Case{HelperInvocation::make(Verb::export_profile, pavlovcik).value(), {alternate}, {}, {}, {}},
+        Case{HelperInvocation::make(Verb::refresh_profile, pavlovcik).value(),
+             {alternate}, {alternate, state}, {pavlovcik}, {pavlovcik}},
+        Case{HelperInvocation::make_import(pavlovcik, std::nullopt, std::string(16, 'f')).value(),
+             {alternate}, {alternate, state}, {pavlovcik}, {pavlovcik}},
+        Case{invocation(Verb::adopt), {main}, {main, state}, {primary}, {primary}},
+        Case{invocation(Verb::restart_daemon), {main}, {state}, {primary}, {primary}},
+        Case{invocation(Verb::gateway_pool_repair), {main, gateway}, {main, state, gateway}, {}, {}},
+    };
+    for (const auto& sample : cases) {
+        CAPTURE(core::as_str(sample.call.verb()));
+        const auto grant = admit_helper_snapshot_for_fixture(home, ExecutionTarget::remote(HostId::mac),
+                                                             sample.call.remote_args());
+        REQUIRE(grant);
+        auto reads = sample.reads;
+        reads.insert(reads.end(), {daemon_log, state});
+        std::ranges::sort(reads);
+        CHECK(grant->read_roots() == reads);
+        CHECK(grant->write_roots() == sample.writes);
+        CHECK(grant->rpc_profiles() == sample.rpc);
+        CHECK(grant->metadata_profiles() == sample.metadata);
+        CHECK(grant->profile_auth_path(primary) == main / "auth.json");
+        CHECK(grant->profile_auth_path(pavlovcik) == alternate / "auth.json");
+        CHECK(grant->profile_socket(pavlovcik) == alternate / "app-server-control/app-server-control.sock");
+    }
+}
+
+TEST_CASE("mac_account_admission_grants_dynamic_profiles_only_for_the_verb_that_uses_them") {
+    const test::TempDirectory fixture("wd-account-grants-");
+    const auto home = fs::canonical(fixture.path());
+    const auto main = home / ".codex";
+    const auto alternate = home / ".codex-pavlovcik";
+    const auto team = home / ".codex-team";
+    const auto state = home / ".local/state/codex-remote-watchdog";
+    for (const auto& config : {main, alternate, team}) {
+        fs::create_directory(config);
+        test::write(config / "auth.json", "{}");
+    }
+    const auto target = ExecutionTarget::remote(HostId::mac);
+    const auto inspect = admit_helper_snapshot_for_fixture(home, target, std::array{std::string("inspect")});
+    REQUIRE(inspect);
+    CHECK(inspect->read_roots() == std::vector{main, main / "app-server-daemon", alternate, team, state});
+    CHECK(inspect->write_roots().empty());
+    CHECK(inspect->rpc_profiles().empty());
+    CHECK(inspect->metadata_profiles() == std::set{primary});
+
+    const auto refresh = admit_helper_snapshot_for_fixture(home, target,
+        std::array{std::string("refresh-profile"), std::string("team")});
+    REQUIRE(refresh);
+    CHECK(refresh->read_roots() == std::vector{main / "app-server-daemon", team, state});
+    CHECK(refresh->write_roots() == std::vector{team, state});
+    const auto profile = ProfileId::parse("team").value();
+    CHECK(refresh->rpc_profiles() == std::set{profile});
+    CHECK(refresh->metadata_profiles() == std::set{profile});
+    CHECK(refresh->profile_auth_path(profile) == team / "auth.json");
+    CHECK(refresh->profile_socket(profile) == team / "app-server-control/app-server-control.sock");
+}
+
+TEST_CASE("mac_account_admission_keeps_only_the_proven_first_primary_import_exception") {
+    const test::TempDirectory fixture("wd-account-import-");
+    const auto home = fs::canonical(fixture.path());
+    const auto target = ExecutionTarget::remote(HostId::mac);
+    const auto state = home / ".local/state/codex-remote-watchdog";
+    const std::array inspect{std::string("inspect")};
+    const auto empty = admit_helper_snapshot_for_fixture(home, target, inspect);
+    REQUIRE_FALSE(empty);
+    CHECK(empty.error().exit_code() == UNRESOLVED_BACKEND_EXIT_CODE);
+
+    const auto first = HelperInvocation::make_import(primary, std::nullopt, std::string(16, 'f')).value();
+    CHECK_FALSE(admit_helper_snapshot_for_fixture(home, target, first.remote_args()));
+    fs::create_directory(home / ".codex");
+    const auto imported = admit_helper_snapshot_for_fixture(home, target, first.remote_args());
+    REQUIRE(imported);
+    REQUIRE(imported->account_snapshot());
+    const auto profiles = imported->account_snapshot()->profiles();
+    REQUIRE(profiles.size() == 1);
+    CHECK(profiles.front().id == primary);
+    CHECK(profiles.front().auth_path == home / ".codex/auth.json");
+    CHECK(imported->write_roots() == std::vector{home / ".codex", state});
+    CHECK_FALSE(fs::exists(profiles.front().auth_path));
+
+    const auto replace = HelperInvocation::make_import(primary, std::string(64, 'a'), std::string(16, 'f')).value();
+    CHECK_FALSE(admit_helper_snapshot_for_fixture(home, target, replace.remote_args()));
+    fs::create_directories(state / "retired-accounts");
+    test::write(state / "retired-accounts/primary", "");
+    CHECK_FALSE(admit_helper_snapshot_for_fixture(home, target, first.remote_args()));
+}
+
 TEST_CASE("cycle_and_inspect_do_not_receive_bound_socket_repairs") {
     for (const auto verb : {Verb::cycle, Verb::inspect}) {
         const auto grant = helper_grant(verb);
