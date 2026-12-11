@@ -15,6 +15,10 @@ using core::NativeTarget;
 using Bytes = std::span<const std::uint8_t>;
 using Version = std::tuple<std::uint64_t, std::uint64_t, std::uint64_t>;
 
+inline bool path_has_nul(const fs::path& path) {
+    return path.native().find('\0') != fs::path::string_type::npos;
+}
+
 template <typename T>
 using Result = core::Result<T, ReleaseError>;
 

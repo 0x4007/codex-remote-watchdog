@@ -363,4 +363,40 @@ TEST_CASE("synthetic Mach-O validates the pinned compatibility rules without his
     check_mixed(temporary.path, synthetic_elf(), macho);
 }
 
+template <typename T>
+void invalid_path(const watchdog::core::Result<T, ReleaseError>& result) {
+    refused(result, ReleaseErrorKind::io);
+    CHECK(result.error().source == std::errc::invalid_argument);
+}
+
+TEST_CASE("release operations reject embedded NUL bytes without touching the path prefix") {
+    const TemporaryDirectory temporary;
+    const auto absent = temporary.path / "absent";
+    const auto malformed = [](const fs::path& path) {
+        return fs::path(path.native() + '\0' + "/ignored");
+    };
+    const auto write_result = write_manifest(malformed(absent), ReleaseManifest{});
+    CHECK_FALSE(fs::exists(absent));
+    invalid_path(write_result);
+
+    const auto present = temporary.path / "present";
+    fs::create_directory(present);
+    const auto path = malformed(present);
+    const auto source_sha = std::string(40, 'a');
+    const auto policy_sha = std::string(64, 'b');
+    const auto pin = take(watchdog::core::ReleasePin::make(source_sha, policy_sha, NativeTarget::macos_arm64));
+    invalid_path(read_manifest(path));
+    invalid_path(sha256_file(path));
+    invalid_path(inspect_binary_abi(path, pin.target()));
+    invalid_path(verify_binary_abi(path, pin.target()));
+    refused(policy_hash(path), ReleaseErrorKind::manifest);
+    refused(build_manifest(path, pin, source_sha, std::string(40, 'c'),
+                           {"fixture rustc", "fixture compiler", "fixture linker"}, std::string(64, 'd')),
+            ReleaseErrorKind::manifest);
+    refused(verify_release(path, pin), ReleaseErrorKind::layout);
+    refused(select_release(path, pin, std::nullopt, policy_sha), ReleaseErrorKind::layout);
+    invalid_path(rollback_release(path, std::nullopt, policy_sha));
+    CHECK(fs::is_empty(present));
+}
+
 }  // namespace

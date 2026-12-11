@@ -85,6 +85,28 @@ TEST_CASE("plan_unshares_network_and_never_binds_the_whole_home") {
     }
 }
 
+TEST_CASE("confinement refuses embedded NUL paths before resolving their prefix") {
+    const test::TempDirectory fixture("wd-path-plan-");
+    const auto worker = fixture.path() / "worker";
+    test::write(worker, "fixture");
+    const auto with_nul = [](const fs::path& path) {
+        return fs::path(path.native() + '\0' + "suffix");
+    };
+    const auto linux_plan = linux_confinement::plan(inspect(HostId::vps), with_nul(worker));
+    REQUIRE_FALSE(linux_plan);
+    CHECK(linux_plan.error() == "file name contained an unexpected NUL byte");
+#ifdef __APPLE__
+    const auto grant = inspect(HostId::mac);
+    for (const auto& args : {std::array{with_nul(worker), fixture.path(), fixture.path()},
+                             std::array{worker, with_nul(fixture.path()), fixture.path()},
+                             std::array{worker, fixture.path(), with_nul(fixture.path())}}) {
+        const auto mac_plan = macos::plan(grant, args[0], args[1], args[2]);
+        REQUIRE_FALSE(mac_plan);
+        CHECK(mac_plan.error() == "file name contained an unexpected NUL byte");
+    }
+#endif
+}
+
 TEST_CASE("filter_denies_exec_and_socket_on_linux") {
     const auto source = read_text(fs::path(WATCHDOG_CPP_SOURCE_DIR) / "src/platform/linux.cpp");
     for (const std::string_view syscall : {"SYS_execve", "SYS_execveat", "SYS_socket",

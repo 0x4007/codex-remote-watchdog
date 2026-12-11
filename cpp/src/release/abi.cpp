@@ -199,6 +199,9 @@ namespace watchdog::platform {
 core::Result<AbiEvidence, ReleaseError> inspect_binary_abi(const std::filesystem::path& path,
                                                          core::NativeTarget target) {
     using namespace release_detail;
+    if (path_has_nul(path)) {
+        return io_error(EINVAL);
+    }
     struct stat info{};
     if (::stat(path.c_str(), &info) != 0) {
         return io_error(errno);

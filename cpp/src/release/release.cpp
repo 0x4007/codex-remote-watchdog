@@ -18,7 +18,7 @@ ReleaseError io_error(int value) {
 }
 
 Result<std::vector<std::uint8_t>> read_bytes(const fs::path& path, std::size_t limit) {
-    if (path.native().find('\0') != std::string::npos) {
+    if (path_has_nul(path)) {
         return io_error(EINVAL);
     }
     const io::UniqueFd file(::open(path.c_str(), O_RDONLY | O_CLOEXEC));
@@ -56,7 +56,7 @@ using namespace release_detail;
 constexpr std::string_view RELEASE_BASE = ".local/lib/codex-remote-watchdog";
 
 Result<struct stat> symlink_metadata(const fs::path& path) {
-    if (path.native().find('\0') != std::string::npos) {
+    if (path_has_nul(path)) {
         return io_error(EINVAL);
     }
     struct stat info{};
@@ -326,6 +326,9 @@ Result<void> verify_file(const fs::path& root, const ReleaseFile& expected) {
 }
 
 Result<io::UniqueFd> delivery_lock(const fs::path& base) {
+    if (path_has_nul(base)) {
+        return io_error(EINVAL);
+    }
     io::UniqueFd lock(::open((base / DELIVERY_LOCK).c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0666));
     if (!lock) {
         return io_error(errno);
@@ -416,7 +419,7 @@ Result<std::string> sha256_file(const fs::path& path) {
 Result<std::string> policy_hash(const fs::path& root) {
     const auto policy = root / "policies";
     std::error_code error;
-    if (!fs::is_directory(policy, error)) {
+    if (path_has_nul(root) || !fs::is_directory(policy, error)) {
         return ReleaseError{ReleaseErrorKind::manifest, "policies directory is absent"};
     }
     struct PolicyFile {
@@ -456,7 +459,7 @@ Result<ReleaseManifest> build_manifest(const fs::path& root, const core::Release
                                         std::string_view source_sha, std::string_view tree_sha,
                                         const BuildProvenance& provenance, std::string_view cargo_lock_sha256) {
     std::error_code error;
-    if (!fs::is_directory(root, error)) {
+    if (path_has_nul(root) || !fs::is_directory(root, error)) {
         return ReleaseError{ReleaseErrorKind::manifest, "release root is absent"};
     }
     auto files = collect_manifest_files(root);
@@ -483,6 +486,9 @@ Result<ReleaseManifest> build_manifest(const fs::path& root, const core::Release
 }
 
 Result<void> write_manifest(const fs::path& root, const ReleaseManifest& manifest) {
+    if (path_has_nul(root)) {
+        return io_error(EINVAL);
+    }
     const auto temporary = root / (".release.json.tmp-" + std::to_string(::getpid()));
     const auto content = core::serialize_json(to_json(manifest), core::JsonFormat::pretty);
     std::string_view bytes = content;
@@ -512,6 +518,9 @@ Result<void> write_manifest(const fs::path& root, const ReleaseManifest& manifes
 }
 
 Result<VerifiedRelease> verify_release(const fs::path& home, const core::ReleasePin& pin) {
+    if (path_has_nul(home)) {
+        return ReleaseError{ReleaseErrorKind::layout, std::string(core::error_message(core::HostErrorKind::io))};
+    }
     auto native = core::resolve_native_release(home, pin);
     if (!native) {
         return ReleaseError{ReleaseErrorKind::layout, std::string(core::error_message(native.error().kind))};
