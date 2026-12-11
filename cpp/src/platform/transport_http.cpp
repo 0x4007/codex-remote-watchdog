@@ -12,7 +12,6 @@
 namespace watchdog::platform::http_detail {
 namespace {
 using core::SafeHeader;
-using Clock = std::chrono::steady_clock;
 
 // Match the ordinary HTTP/1 header limits in the Rust client's Hyper backend.
 constexpr std::size_t MAX_HEADERS = 100;
@@ -170,8 +169,8 @@ Result<core::HttpReply> exchange(const Request& request, std::size_t body_limit,
 
 Result<core::HttpReply> exchange_with_resolver(const Request& request, std::size_t body_limit,
                                                std::chrono::milliseconds timeout,
-                                               const Resolver& resolver) {
-    const auto deadline = Clock::now() + timeout;
+                                               const Resolver& resolver, Now now) {
+    Deadline deadline{now() + timeout, std::move(now)};
     const auto url = ada::parse(request.url);
     if (!url || (url->get_protocol() != "http:" && url->get_protocol() != "https:") ||
         url->get_hostname().empty()) return Error::invalid_request;
@@ -205,7 +204,7 @@ Result<core::HttpReply> exchange_with_resolver(const Request& request, std::size
 
     auto host = url->get_hostname();
     if (host.starts_with('[') && host.ends_with(']')) host = host.substr(1, host.size() - 2);
-    auto stream = Stream::connect(std::string(host), port, tls, deadline, resolver);
+    auto stream = Stream::connect(std::string(host), port, tls, std::move(deadline), resolver);
     if (!stream) return stream.error();
     const auto sent = stream->write_all(bytes);
     if (!sent) return sent.error();

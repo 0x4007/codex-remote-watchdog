@@ -1,9 +1,13 @@
 #include "fixtures.hpp"
+#include "../../src/platform/transport_internal.hpp"
 #include "watchdog/io/fd.hpp"
 #include "watchdog/platform/transport.hpp"
 
 #include <array>
+#include <atomic>
 #include <chrono>
+#include <cstring>
+#include <functional>
 #include <future>
 #include <memory>
 #include <netinet/in.h>
@@ -17,6 +21,7 @@
 #include <sys/socket.h>
 #include <thread>
 #include <unistd.h>
+#include <utility>
 
 namespace watchdog::platform::tests {
 namespace {
@@ -114,17 +119,27 @@ private:
     std::optional<std::string> previous_;
 };
 
-struct Pauses {
-    std::chrono::milliseconds handshake{0};
-    std::chrono::milliseconds headers{0};
-    std::chrono::milliseconds body{0};
+struct PeerActions {
+    std::function<void()> before_handshake{};
+    std::function<bool(SSL*)> send_body{};
 };
 
-enum class Observed { no_connection, connected, handshake, request, response };
+enum class Observed { no_connection, connected, handshake, request, headers, response };
+
+bool send_text(SSL* connection, std::string_view text) {
+    while (!text.empty()) {
+        std::size_t sent = 0;
+        if (SSL_write_ex(connection, text.data(), text.size(), &sent) != 1 || sent == 0) {
+            return false;
+        }
+        text.remove_prefix(sent);
+    }
+    return true;
+}
 
 class TlsPeer {
 public:
-    explicit TlsPeer(const Identity& server_identity, Pauses pauses = {})
+    explicit TlsPeer(const Identity& server_identity, PeerActions actions = {})
         : context_(SSL_CTX_new(TLS_server_method()), SSL_CTX_free),
           listener_(::socket(AF_INET, SOCK_STREAM, 0)) {
         REQUIRE(context_);
@@ -139,28 +154,20 @@ public:
         auto length = static_cast<socklen_t>(sizeof(address));
         REQUIRE(::getsockname(listener_.get(), reinterpret_cast<sockaddr*>(&address), &length) == 0);
         port_ = ntohs(address.sin_port);
-        serving_ = std::async(std::launch::async, [this, pauses] { return serve(pauses); });
+        std::memcpy(&address_.storage, &address, sizeof(address));
+        address_.size = length;
+        serving_ = std::async(std::launch::async, [this, actions = std::move(actions)] { return serve(actions); });
     }
 
     [[nodiscard]] std::string base(std::string_view host = "localhost") const {
         return "https://" + std::string(host) + ':' + std::to_string(port_);
     }
 
+    [[nodiscard]] http_detail::Address address() const { return address_; }
     [[nodiscard]] Observed finish() { return serving_.get(); }
 
 private:
-    [[nodiscard]] static bool send_text(SSL* connection, std::string_view text) {
-        while (!text.empty()) {
-            std::size_t sent = 0;
-            if (SSL_write_ex(connection, text.data(), text.size(), &sent) != 1 || sent == 0) {
-                return false;
-            }
-            text.remove_prefix(sent);
-        }
-        return true;
-    }
-
-    [[nodiscard]] Observed serve(Pauses pauses) const {
+    [[nodiscard]] Observed serve(const PeerActions& actions) const {
         pollfd listening{listener_.get(), POLLIN, 0};
         if (::poll(&listening, 1, 4000) <= 0) {
             return Observed::no_connection;
@@ -182,7 +189,7 @@ private:
             return Observed::connected;
         }
         const std::unique_ptr<SSL, decltype(&SSL_free)> connection(SSL_new(context_.get()), SSL_free);
-        std::this_thread::sleep_for(pauses.handshake);
+        if (actions.before_handshake) actions.before_handshake();
         if (!connection || SSL_set_fd(connection.get(), accepted.get()) != 1
             || SSL_accept(connection.get()) != 1) {
             return Observed::connected;
@@ -196,17 +203,17 @@ private:
             }
             headers.append(buffer.data(), count);
         }
-        if (!headers.starts_with("GET /release HTTP/1.1\r\n")) {
+        if (!headers.starts_with("GET /release HTTP/1.1\r\n") || !headers.ends_with("\r\n\r\n")) {
             return Observed::handshake;
         }
-        std::this_thread::sleep_for(pauses.headers);
         if (!send_text(connection.get(), "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n"
                                         "content-length: 7\r\nconnection: close\r\n\r\n")) {
             return Observed::request;
         }
-        std::this_thread::sleep_for(pauses.body);
-        if (!send_text(connection.get(), "fixture")) {
-            return Observed::request;
+        const auto body_sent = actions.send_body ? actions.send_body(connection.get())
+                                                 : send_text(connection.get(), "fixture");
+        if (!body_sent) {
+            return Observed::headers;
         }
         static_cast<void>(SSL_shutdown(connection.get()));
         return Observed::response;
@@ -215,6 +222,7 @@ private:
     std::unique_ptr<SSL_CTX, decltype(&SSL_CTX_free)> context_;
     io::UniqueFd listener_;
     std::uint16_t port_ = 0;
+    http_detail::Address address_;
     std::future<Observed> serving_;
 };
 
@@ -265,7 +273,7 @@ TEST_CASE("transport TLS deadlines cover handshake and response with one budget"
     const TrustFile trust(ca.certificate.get());
     const auto localhost = identity("localhost", 2, &ca);
     {
-        TlsPeer peer(localhost, Pauses{300ms, 0ms, 0ms});
+        TlsPeer peer(localhost, {.before_handshake = [] { std::this_thread::sleep_for(300ms); }});
         const auto start = Clock::now();
         const auto reply = Transport(Endpoints::fixture(peer.base()), 80ms).send(
             core::network::LatestStableRelease{});
@@ -277,16 +285,40 @@ TEST_CASE("transport TLS deadlines cover handshake and response with one budget"
         CHECK(elapsed < 300ms);
     }
     {
-        TlsPeer peer(localhost, Pauses{100ms, 50ms, 120ms});
-        const auto start = Clock::now();
-        const auto reply = Transport(Endpoints::fixture(peer.base()), 220ms).send(
-            core::network::LatestStableRelease{});
-        const auto elapsed = Clock::now() - start;
-        CHECK(peer.finish() >= Observed::request);
+        constexpr auto budget = 4s;
+        const auto epoch = Clock::now();
+        std::atomic<std::chrono::seconds> elapsed{0s};
+        std::promise<void> observed_expiry;
+        const auto expiry = observed_expiry.get_future();
+        bool expiry_seen = false;
+        const auto now = [&] {
+            const auto age = elapsed.load();
+            if (age == budget && !std::exchange(expiry_seen, true)) observed_expiry.set_value();
+            return epoch + age;
+        };
+        TlsPeer peer(localhost, {
+            .before_handshake = [&] { elapsed.store(2s); },
+            .send_body = [&](SSL* connection) {
+                // TLS, the complete request and response headers precede expiry.
+                // One byte wakes a pending read. Hold the rest until the client
+                // samples the expired clock, even if it is already in SSL_read.
+                elapsed.store(budget);
+                return send_text(connection, "f") && expiry.wait_for(2s) == std::future_status::ready
+                    && send_text(connection, "ixture");
+            },
+        });
+        const auto resolve = [&](const std::string&, std::uint16_t, Clock::time_point) {
+            // A full budget renewed in any later phase would let the reply through.
+            elapsed.store(1s);
+            return std::vector{peer.address()};
+        };
+        const http_detail::Request request{"GET", peer.base() + "/release", {}, {}};
+        const auto reply = http_detail::exchange_with_resolver(request, core::MAX_NETWORK_BODY_BYTES,
+                                                              budget, resolve, now);
+        CHECK(peer.finish() >= Observed::headers);
+        CHECK(expiry_seen);
         REQUIRE_FALSE(reply);
         CHECK(reply.error() == core::RuntimeError::deadline);
-        CHECK(elapsed >= 220ms);
-        CHECK(elapsed < 450ms);
     }
 }
 
