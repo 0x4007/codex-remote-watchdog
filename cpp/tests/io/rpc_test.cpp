@@ -5,6 +5,7 @@
 #include <array>
 #include <chrono>
 #include <cstdlib>
+#include <unistd.h>
 #include <future>
 #include <stdexcept>
 #include <thread>

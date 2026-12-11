@@ -13,10 +13,25 @@
 
 #include <fcntl.h>
 #include <spawn.h>
+#if defined(__APPLE__)
+#include <crt_externs.h>
+#endif
 #include <sys/wait.h>
 #include <unistd.h>
 
+#if !defined(__APPLE__)
 extern char** environ;
+#endif
+
+namespace {
+char** process_environment() {
+#if defined(__APPLE__)
+    return *_NSGetEnviron();
+#else
+    return environ;
+#endif
+}
+}  // namespace
 
 using namespace watchdog;
 using namespace watchdog::state;
@@ -63,7 +78,7 @@ public:
         auto id = std::to_string(number);
         std::array<char*, 5> argv{program.data(), child_flag.data(), root.data(), id.data(), nullptr};
         pid_t child = -1;
-        const auto result = ::posix_spawn(&child, program.c_str(), nullptr, nullptr, argv.data(), environ);
+        const auto result = ::posix_spawn(&child, program.c_str(), nullptr, nullptr, argv.data(), process_environment());
         REQUIRE(result == 0);
         children_.push_back(child);
     }
