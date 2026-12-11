@@ -78,3 +78,12 @@ successfully. Exit 0 means the normalized outputs match. Exit 1 prints the
 first differing JSON path and both fixture values. Exit 2 reports a command
 or input error. Each command has a five-second deadline and a 1 MiB limit
 on each output stream. The harness accepts up to 128 levels of JSON nesting.
+
+## Phase 1 foundation
+
+Link `watchdog_core` for host, verb, protocol and runtime contracts,
+`watchdog_state` for schema-1 persistence, notifications and repair routing,
+and `watchdog_io` for bounded processes, Unix WebSocket RPC and SSH argv.
+The same build commands run the Phase 0 and foundation fixtures offline.
+The public interfaces and Rust test mapping are in the
+[foundation reference](include/watchdog/README.md) and [Phase 1 report](PHASE1.md).
