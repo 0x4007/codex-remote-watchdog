@@ -111,6 +111,7 @@ if(WATCHDOG_BUILD_TESTS)
     "${platform_tests}/main.cpp"
     "${platform_tests}/socket_fixture.cpp"
     "${platform_tests}/credential_confinement_test.cpp"
+    "${platform_tests}/degraded_engines_test.cpp"
     "${platform_tests}/maintenance_confinement_test.cpp"
     "${platform_tests}/platform_gateway_health_test.cpp"
     "${platform_tests}/socket_confinement_test.cpp"
@@ -136,7 +137,7 @@ if(WATCHDOG_BUILD_TESTS)
     file(GLOB_RECURSE engine_inputs CONFIGURE_DEPENDS "${native_dir}/src/*.rs" "${native_dir}/tests/*.rs")
     set(generator "${PROJECT_SOURCE_DIR}/scripts/prepare_engine_fixtures.py")
     set(worker_names credential_confinement maintenance_confinement platform_gateway_health
-        platform_socket_capability platform_unit_tests)
+        platform_socket_capability degraded_engines_peer)
     if(APPLE)
       list(APPEND worker_names gateway_reload_confinement pool_repair_confinement)
     endif()
@@ -144,7 +145,7 @@ if(WATCHDOG_BUILD_TESTS)
     list(TRANSFORM workers PREPEND "${engine_fixtures}/")
     add_custom_command(OUTPUT ${workers}
       COMMAND "${Python3_EXECUTABLE}" "${generator}" "${engine_fixtures}" "${CARGO_EXECUTABLE}"
-      DEPENDS "${generator}" "${native_dir}/Cargo.toml" "${native_dir}/Cargo.lock" ${engine_inputs}
+      DEPENDS "${generator}" "${platform_tests}/degraded_engines_peer.rs" "${native_dir}/Cargo.toml" "${native_dir}/Cargo.lock" ${engine_inputs}
       COMMENT "Preparing immutable Rust engine test fixtures" VERBATIM)
     add_custom_target(watchdog_engine_fixtures DEPENDS ${workers})
     add_dependencies(watchdog_engine_integration_tests watchdog_engine_fixtures)
@@ -152,9 +153,6 @@ if(WATCHDOG_BUILD_TESTS)
   add_test(NAME platform.engine_integration COMMAND watchdog_engine_integration_tests)
   set_tests_properties(platform.engine_integration PROPERTIES
     ENVIRONMENT "WATCHDOG_ENGINE_FIXTURES=${engine_fixtures}" TIMEOUT 180)
-  add_test(NAME platform.engine_oracle COMMAND "${engine_fixtures}/platform_unit_tests" --exact
-    platform::tests::real_engines_return_documented_degraded_evidence_without_mutations)
-  set_tests_properties(platform.engine_oracle PROPERTIES PASS_REGULAR_EXPRESSION "1 passed" TIMEOUT 30)
 
   add_executable(watchdog_platform_tests
     "${platform_tests}/main.cpp"

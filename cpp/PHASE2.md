@@ -33,7 +33,7 @@ The `watchdog_platform` static library builds on `watchdog_core`, `watchdog_io`,
 
 ## Rust to C++ test map
 
-Each row names the Rust case and its planned C++ suite. Fixture subprocess entries are invoked by their parent cases. Hardware and OS gates come from the Rust tests. The integration cases calling an engine also need that engine's implementation from its owning phase.
+Each row names the Rust case and its planned C++ suite. Fixture subprocess entries are invoked by their parent cases. Hardware and OS gates come from the Rust tests. The mixed integration tests run the existing Rust engines as isolated peers of the C++ test parent.
 
 | Rust file | Rust case | C++ suite or integration dependency |
 | --- | --- | --- |
@@ -231,3 +231,5 @@ The launch checkpoint passed 21/21 Debug CTests. The opt-in Linux namespace test
 The release checkpoint passed 22/22 Debug CTests, including 19 verifier cases. The schema-2 golden manifest came from the Rust fixture. Selector alias, changed policy, modified ELF or Mach-O evidence and changed binary bytes are refused. The real historical artifact tests retain their original file-presence gates. Synthetic ARM64 ELF and Mach-O fixtures exercise those ABI rules on both systems.
 
 HTTP uses the frozen I/O descriptor, ada, llhttp, OpenSSL and the system resolver (Asio when available). Offline peers exercised the original 11 transport cases, early hints, chunking, EOF-delimited and incomplete responses, header injection, TLS trust and deadlines spanning handshake and body. A common-name-only synthetic server was accepted before the SAN-only check and refused after it. All network peers were local fixtures. The tests invoked no inference, sent no real notifications and contacted no monitored host. An isolated build of this checkpoint passed 25/25 CTests, including the unchanged Rust engines behind the C++ supervisor.
+
+The two-engine recording fixture uses the C++ channel and a port that records and refuses effects. The unchanged helper and controller returned the expected degraded results, including zero repairs, shares and notifications. All 24 CTests passed after this C++ integration case replaced the separate Rust-only test command.
