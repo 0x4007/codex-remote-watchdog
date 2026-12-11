@@ -60,7 +60,9 @@ Identity identity(const char* name, long serial, const Identity* issuer = nullpt
     REQUIRE(X509_gmtime_adj(X509_getm_notBefore(cert), -3600) != nullptr);
     REQUIRE(X509_gmtime_adj(X509_getm_notAfter(cert), 3600) != nullptr);
     REQUIRE(X509_set_pubkey(cert, result.key.get()) == 1);
-    auto* subject = X509_get_subject_name(cert);
+    // OpenSSL 4.1 returns a const subject name; the certificate still owns a
+    // mutable X509_NAME here, and this fixture must add the CN in place.
+    auto* subject = const_cast<X509_NAME*>(X509_get_subject_name(cert));
     REQUIRE(subject != nullptr);
     REQUIRE(X509_NAME_add_entry_by_txt(subject, "CN", MBSTRING_ASC,
         reinterpret_cast<const unsigned char*>(name), -1, -1, 0) == 1);
@@ -173,8 +175,8 @@ private:
             return Observed::connected;
         }
         sigset_t signals;
-        ::sigemptyset(&signals);
-        ::sigaddset(&signals, SIGPIPE);
+        sigemptyset(&signals);
+        sigaddset(&signals, SIGPIPE);
         // This worker thread does not outlive the accepted socket.
         if (::pthread_sigmask(SIG_BLOCK, &signals, nullptr) != 0) {
             return Observed::connected;

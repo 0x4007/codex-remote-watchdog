@@ -24,6 +24,11 @@ jobs:
           test "$(uname -m)" = aarch64
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build g++ bubblewrap
+          # Ubuntu 24.04 gates unprivileged user namespaces through AppArmor;
+          # the confinement suites require the same rootless backend as Rust.
+          if sysctl kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
       - name: Configure
         run: cmake --preset linux-arm64-debug
       - name: Build
