@@ -1,0 +1,8 @@
+if(TARGET watchdog_platform_fixture)
+  set(app_test_platform watchdog_platform_fixture)
+else()
+  set(app_test_platform watchdog_platform)
+endif()
+include(worker-apps.cmake)
+include(ops-apps.cmake)
+include(bundle-apps.cmake)

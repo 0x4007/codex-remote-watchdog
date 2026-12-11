@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""Create or verify a build-only C++ release from a local Git commit and build stage."""
+
+import argparse
+from contextlib import contextmanager
+import ctypes
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+
+
+REPOSITORY = Path(__file__).resolve().parents[1]
+BINARIES = ("run-controller", "run-helper", "watchdog-native-ops", "watchdog-platform-canary")
+FIXED_ASSETS = {
+    "native/Cargo.lock": ("Cargo.lock", b"100644"),
+    "native/ops/gateway-repair-bridge.mjs": ("ops/gateway-repair-bridge.mjs", b"100644"),
+    "scripts/native-cycle": ("native-cycle", b"100755"),
+}
+POLICIES = "native/policies/"
+
+
+class UsageError(ValueError):
+    pass
+
+
+class UsageParser(argparse.ArgumentParser):
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(64, f"{self.prog}: error: {message}\n")
+
+
+@contextmanager
+def regular_file(path, executable=False):
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise ValueError(f"invalid build-stage file {path}")
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as file:
+        mode = os.fstat(file.fileno()).st_mode
+        if not stat.S_ISREG(mode) or (executable and not mode & 0o111):
+            raise ValueError(f"invalid build-stage file {path}")
+        yield file
+
+
+def identity(stage, name):
+    with regular_file(stage / name) as file:
+        value = file.read(514)
+    if value.endswith(b"\n"):
+        value = value[:-1]
+    if not 0 < len(value) <= 512 or any(byte < 32 or byte == 127 for byte in value):
+        raise ValueError(f"invalid build provenance in {name}")
+    return value.decode("utf-8")
+
+
+def git(*args):
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env.update(GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
+    return subprocess.check_output(
+        ["git", "-C", REPOSITORY, "-c", "protocol.allow=never", *args], env=env
+    )
+
+
+def read_pins(source, tree, pins):
+    if git("cat-file", "-t", source) != b"commit\n":
+        raise ValueError("source-sha must name a local commit")
+    if git("rev-parse", f"{source}^{{tree}}").decode("ascii").strip() != tree:
+        raise ValueError("tree-sha differs from the source commit")
+
+    entries = git("ls-tree", "-r", "-z", source, "--", POLICIES, *FIXED_ASSETS)
+    seen = set()
+    for entry in entries.split(b"\0"):
+        if not entry:
+            continue
+        header, encoded_path = entry.split(b"\t", 1)
+        mode, kind, blob = header.split()
+        path = encoded_path.decode("utf-8")
+        if path.startswith(POLICIES):
+            relative, expected_mode = path[len("native/"):], b"100644"
+        else:
+            relative, expected_mode = FIXED_ASSETS[path]
+        if (mode != expected_mode or kind != b"blob" or relative in seen
+                or any(part in ("", ".", "..") for part in relative.split("/"))
+                or "\\" in relative):
+            raise ValueError(f"invalid pinned Git asset {path}")
+        destination = pins / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(git("cat-file", "blob", blob.decode("ascii")))
+        seen.add(relative)
+    if not {item[0] for item in FIXED_ASSETS.values()} <= seen or not (pins / "policies").is_dir():
+        raise ValueError("source commit is missing pinned release assets")
+
+
+def stage_candidate(pins, build, candidate):
+    candidate.mkdir(parents=True)
+    candidate.chmod(0o755)
+    for name in BINARIES:
+        with regular_file(build / name, executable=True) as source, (candidate / name).open("xb") as dest:
+            shutil.copyfileobj(source, dest)
+        (candidate / name).chmod(0o555)
+    (candidate / "ops").mkdir()
+    (candidate / "ops").chmod(0o755)
+    for asset, mode in (("native-cycle", 0o755), ("ops/gateway-repair-bridge.mjs", 0o444)):
+        shutil.copyfile(pins / asset, candidate / asset)
+        (candidate / asset).chmod(mode)
+    policies = candidate / "policies"
+    shutil.copytree(pins / "policies", policies)
+    for path in policies.rglob("*"):
+        path.chmod(0o555 if path.is_dir() else 0o444)
+    policies.chmod(0o555)
+
+
+def check_binary_inputs(build, manifest):
+    files = {entry["path"]: entry for entry in manifest["binaries"]}
+    receipt = []
+    for name in BINARIES:
+        sha256 = hashlib.sha256()
+        size = 0
+        with regular_file(build / name, executable=True) as source:
+            for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                sha256.update(chunk)
+                size += len(chunk)
+        if files[name]["sha256"] != sha256.hexdigest() or files[name]["bytes"] != size:
+            raise ValueError(f"bundle binary differs from the build stage: {name}")
+        receipt.append(f"{sha256.hexdigest()} {size} {name}\n")
+    expected = "".join(receipt).encode("ascii")
+    with regular_file(build / "build-files") as recorded:
+        if recorded.read(len(expected) + 1) != expected:
+            raise ValueError("build inputs differ from the recorded compiler outputs")
+
+
+def independent_ops(path, build, output):
+    ops = path.resolve(strict=True)
+    if not ops.is_file() or not os.access(ops, os.X_OK):
+        raise ValueError("OPS_BIN must be an executable host verifier")
+    for directory in (build, output):
+        if directory in ops.parents:
+            raise ValueError("OPS_BIN must be outside the build stage and output bundle")
+        for name in BINARIES:
+            try:
+                alias = ops.samefile(directory / name)
+            except FileNotFoundError:
+                continue
+            if alias:
+                raise ValueError("OPS_BIN aliases a candidate executable")
+    return ops
+
+
+def publish(source, output):
+    # A concurrent packager may publish the same path while verification runs.
+    # Use the host's exclusive rename to preserve both atomicity and immutability.
+    libc = ctypes.CDLL(None, use_errno=True)
+    source_bytes, output_bytes = os.fsencode(source), os.fsencode(output)
+    if sys.platform == "linux":
+        at_fdcwd = -100
+        rename_noreplace = 1
+        rename = libc.renameat2
+        rename.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+        result = rename(at_fdcwd, source_bytes, at_fdcwd, output_bytes, rename_noreplace)
+    elif sys.platform == "darwin":
+        rename_excl = 4
+        rename = libc.renamex_np
+        rename.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
+        result = rename(source_bytes, output_bytes, rename_excl)
+    else:
+        raise ValueError("exclusive bundle publication requires Linux or macOS")
+    if result != 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code), output)
+
+
+def package(args):
+    build = args.build_stage
+    if build.is_symlink() or not build.is_dir():
+        raise ValueError("BUILD_STAGE must be a real directory")
+    build = build.resolve()
+    source, tree, compiler, linker = [
+        identity(build, field)
+        for field in ("source-sha", "tree-sha", "compiler-identity", "linker-identity")
+    ]
+    if not all(re.fullmatch("[0-9a-f]{40}", value) for value in (source, tree)):
+        raise ValueError("source-sha and tree-sha must be full lowercase Git object IDs")
+    output = args.output
+    if output.name != args.target or output.parent.name != source:
+        raise UsageError("OUTPUT_DIR must end in <source-sha>/<target>")
+    if output.is_symlink() or output.parent.is_symlink():
+        raise ValueError("OUTPUT_DIR and its source directory must be real paths")
+    output = output.parent.resolve() / output.name
+    ops = independent_ops(args.ops_bin, build, output)
+
+    create = args.command == "create"
+    if create:
+        if output.exists():
+            raise FileExistsError(f"bundle already exists: {output}")
+        output.parent.mkdir(parents=True, exist_ok=True)
+    temp_parent = output.parent if create else build.parent
+    with tempfile.TemporaryDirectory(prefix=".cpp-package-", dir=temp_parent) as temporary:
+        work = Path(temporary)
+        pins = work / "pins"
+        read_pins(source, tree, pins)
+        candidate = work / source / args.target if create else output
+        metadata = [candidate, pins, source, tree, compiler, linker, args.target]
+        if create:
+            stage_candidate(pins, build, candidate)
+            subprocess.run([ops, "bundle-manifest", *metadata], check=True, stdout=subprocess.DEVNULL)
+        verified = subprocess.check_output([ops, "bundle-verify", *metadata], text=True)
+        check_binary_inputs(build, json.loads(verified))
+        if create:
+            publish(candidate, output)
+            print(output)
+        else:
+            sys.stdout.write(verified)
+
+
+def main():
+    parser = UsageParser(description=__doc__)
+    parser.add_argument("command", choices=("create", "verify"))
+    parser.add_argument("ops_bin", type=Path, metavar="OPS_BIN")
+    parser.add_argument("target", choices=("linux-arm64", "macos-arm64"), metavar="TARGET")
+    parser.add_argument("build_stage", type=Path, metavar="BUILD_STAGE")
+    parser.add_argument("output", type=Path, metavar="OUTPUT_DIR")
+    try:
+        package(parser.parse_args())
+    except UsageError as error:
+        parser.error(str(error))
+    except subprocess.CalledProcessError as error:
+        print(f"cpp-package: subprocess exited {error.returncode}", file=sys.stderr)
+        return 66
+    except (OSError, ValueError, KeyError, AttributeError) as error:
+        print(f"cpp-package: {error}", file=sys.stderr)
+        return 65 if isinstance(error, FileExistsError) else 66
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
