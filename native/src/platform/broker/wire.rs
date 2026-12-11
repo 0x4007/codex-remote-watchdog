@@ -278,6 +278,9 @@ fn request_fields(op: &str) -> Option<&'static [&'static str]> {
         "fixed-daemon-launcher" => &["action"],
         "fixed-gateway-listener-read" => &[],
         "fixed-gateway-job-read" => &[],
+        "fixed-gateway-unit-read" => &[],
+        "fixed-gateway-ensure-start" => &[],
+        "fixed-gateway-restart" => &[],
         "fixed-bound-socket-read" => &["daemon_pid"],
         "fixed-publish-bound-socket" => &["daemon_pid", "socket"],
         "fixed-clear-stale-primary-socket" => &[],
@@ -519,6 +522,21 @@ mod tests {
             "capacity_wire oversized_headers_rejected=true encoded_bytes={}",
             encoded.len()
         );
+    }
+
+    #[test]
+    fn fixed_gateway_service_requests_roundtrip() {
+        for request in [
+            BrokerRequest::FixedGatewayJobRead,
+            BrokerRequest::FixedGatewayUnitRead,
+            BrokerRequest::FixedGatewayEnsureStart,
+            BrokerRequest::FixedGatewayRestart,
+        ] {
+            let envelope = BrokerEnvelope { id: 1, request };
+            let bytes = serde_json::to_vec(&envelope).unwrap();
+            let decoded: BrokerEnvelope = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(decoded.id, 1);
+        }
     }
 
     #[test]
