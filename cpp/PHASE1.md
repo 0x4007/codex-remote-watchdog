@@ -37,7 +37,7 @@ uses the gateway decisions route and a 0.60 action threshold.
 - [x] Read repository and Rust contracts, inspect the Phase 0 build and registry, plan the interfaces.
 - [x] Pin and verify the four vendored dependencies and wire system dependency discovery.
 - [x] Implement and test core contracts.
-- [ ] Implement and test state, notifications and routing.
+- [x] Implement and test state, notifications and routing.
 - [ ] Implement and test process, Unix RPC and SSH argument construction.
 - [x] Run the focused Rust oracle and export synthetic wire fixtures.
 - [ ] Record the Rust to C++ test mapping.
@@ -81,6 +81,7 @@ The following selectors passed on Linux ARM64 with `CARGO_BUILD_JOBS=2` and
 | `--lib platform::transport::tests::system_one_request_keeps_the_exact_typed_shape` | 1 |
 | `--test ipc_reply original_request_controls_http_body_allowance_and_flags_cannot_upgrade_it` | 1 |
 | `--test platform_grants` | 11 |
+| `--test helper_probe -- probe_performs_the_real_upgrade_initialize_read_only_round_trip probe_metadata_error_is_helper_error_not_daemon_absent` | 2 |
 
 An offline fixture generator linked the same compiled Rust crate and its
 locked `serde_json`. It serialized synthetic values with

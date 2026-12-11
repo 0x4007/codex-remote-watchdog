@@ -1,0 +1,10 @@
+{
+          "version": 1,
+          "updatedMs": 123,
+          "hosts": {
+            "vps": {"nextDueMs": 10, "futureHostField": {"kept": true}},
+            "mac": {}
+          },
+          "pins": {},
+          "futureRoot": [1,2,3]
+        }
