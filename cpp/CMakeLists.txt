@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 project(watchdog_cpp LANGUAGES CXX)
 
+include(cmake/deps.cmake)
 include(cmake/profiles.cmake)
 option(WATCHDOG_BUILD_TESTS "Build offline Phase 0 tests" ON)
 

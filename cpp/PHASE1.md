@@ -35,7 +35,7 @@ uses the gateway decisions route and a 0.60 action threshold.
 ## Checklist
 
 - [x] Read repository and Rust contracts, inspect the Phase 0 build and registry, plan the interfaces.
-- [ ] Pin and verify the four vendored dependencies and wire system dependency discovery.
+- [x] Pin and verify the four vendored dependencies and wire system dependency discovery.
 - [ ] Implement and test core contracts.
 - [ ] Implement and test state, notifications and routing.
 - [ ] Implement and test process, Unix RPC and SSH argument construction.
@@ -49,3 +49,18 @@ The four presets currently configure build directories. The workflow builds
 and runs CTest by directory. Matching build/test presets would also enable
 `cmake --build --preset <name>` and `ctest --preset <name>`. There is no
 sanitizer preset.
+
+Linux uses the system OpenSSL development package. For an image without it,
+add `libssl-dev` to the existing `apt-get install` line in the Linux job.
+The macOS socket adapter can use CommonCrypto from the SDK. Subsequent phases
+can link `watchdog_asio` when standalone Asio is installed (`libasio-dev` on
+Ubuntu or `brew install asio` on macOS).
+
+## Dependency verification
+
+The four pinned release archives were downloaded once. Each vendor directory
+records the archive URL, version, SHA-256 and source selection in
+`PROVENANCE.md`. CMake configures from the checked-in sources. The Linux
+Debug and Release dependency builds passed the 15 existing CTests. A local
+consumer compiled all four public headers and exercised URL parsing, HTTP
+parser initialization, JSON parsing and TOML parsing in memory.
