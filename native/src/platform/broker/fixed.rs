@@ -56,6 +56,9 @@ impl Supervisor {
             FixedOperation::ClearStalePrimarySocket => socket::clear_stale_primary(self).await,
             FixedOperation::GatewayListenerRead
             | FixedOperation::GatewayJobRead
+            | FixedOperation::GatewayUnitRead
+            | FixedOperation::GatewayEnsureStart
+            | FixedOperation::GatewayRestart
             | FixedOperation::MacGatewayDefinitionReload => gateway::execute(self, operation).await,
             FixedOperation::ExternalOnlyGatewayPoolRepair {
                 profile,
@@ -174,6 +177,9 @@ impl Supervisor {
             FixedOperation::BoundSocketRead { .. }
             | FixedOperation::PublishBoundSocket { .. }
             | FixedOperation::ClearStalePrimarySocket
+            | FixedOperation::GatewayUnitRead
+            | FixedOperation::GatewayEnsureStart
+            | FixedOperation::GatewayRestart
             | FixedOperation::MacGatewayDefinitionReload
             | FixedOperation::ExternalOnlyGatewayPoolRepair { .. } => {
                 return Err(RuntimeError::InvalidRequest);
@@ -253,6 +259,8 @@ pub(super) fn fixed_timeout(operation: &FixedOperation) -> Duration {
             Duration::from_secs(10)
         }
         FixedOperation::MacGatewayDefinitionReload => Duration::from_secs(45),
+        FixedOperation::GatewayEnsureStart => Duration::from_secs(30),
+        FixedOperation::GatewayRestart => Duration::from_secs(45),
         _ => Duration::from_secs(15),
     }
 }

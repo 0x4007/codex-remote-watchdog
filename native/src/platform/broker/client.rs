@@ -169,6 +169,7 @@ impl RuntimePort for BrokerRuntime {
                 kind: match kind {
                     GatewayReadKind::Models => "models",
                     GatewayReadKind::AuthStatus => "auth-status",
+                    GatewayReadKind::Health => "health",
                     GatewayReadKind::AdminIdentity => "admin-identity",
                     GatewayReadKind::AdminCapacity => "admin-capacity",
                     GatewayReadKind::UpstreamHealth => "upstream-health",
@@ -282,6 +283,9 @@ impl RuntimePort for BrokerRuntime {
             },
             FixedOperation::GatewayListenerRead => BrokerRequest::FixedGatewayListenerRead,
             FixedOperation::GatewayJobRead => BrokerRequest::FixedGatewayJobRead,
+            FixedOperation::GatewayUnitRead => BrokerRequest::FixedGatewayUnitRead,
+            FixedOperation::GatewayEnsureStart => BrokerRequest::FixedGatewayEnsureStart,
+            FixedOperation::GatewayRestart => BrokerRequest::FixedGatewayRestart,
             FixedOperation::BoundSocketRead { daemon_pid } => BrokerRequest::FixedBoundSocketRead {
                 daemon_pid: *daemon_pid,
             },

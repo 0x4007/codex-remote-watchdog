@@ -1,6 +1,6 @@
 //! The closed helper verb vocabulary and its declared capabilities.
 //!
-//! This table freezes seventeen operations. It is a policy vocabulary, not an
+//! This table freezes nineteen operations. It is a policy vocabulary, not an
 //! OS sandbox: future helper modules must still prove effective confinement.
 
 use crate::host::{HostId, ProfileId};
@@ -27,6 +27,8 @@ pub enum Verb {
     GatewayReload,
     GatewayPool,
     GatewayPoolRepair,
+    GatewayEnsure,
+    GatewayRestart,
 }
 
 impl Verb {
@@ -49,6 +51,8 @@ impl Verb {
             Self::GatewayReload => "gateway-reload",
             Self::GatewayPool => "gateway-pool",
             Self::GatewayPoolRepair => "gateway-pool-repair",
+            Self::GatewayEnsure => "gateway-ensure",
+            Self::GatewayRestart => "gateway-restart",
         }
     }
 
@@ -67,7 +71,7 @@ impl fmt::Display for Verb {
 }
 
 /// Dispatch order is part of the helper capability report.
-pub const ALL_VERBS: [Verb; 17] = [
+pub const ALL_VERBS: [Verb; 19] = [
     Verb::Inspect,
     Verb::Probe,
     Verb::Cycle,
@@ -85,6 +89,8 @@ pub const ALL_VERBS: [Verb; 17] = [
     Verb::GatewayReload,
     Verb::GatewayPool,
     Verb::GatewayPoolRepair,
+    Verb::GatewayEnsure,
+    Verb::GatewayRestart,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -211,6 +217,9 @@ pub fn verb_needs(verb: Verb) -> &'static [VerbNeed] {
             VerbNeed::Loopback,
             VerbNeed::Chatgpt,
         ],
+        Verb::GatewayEnsure | Verb::GatewayRestart => {
+            &[VerbNeed::ServiceRead, VerbNeed::ServiceTools]
+        }
     }
 }
 
@@ -288,6 +297,8 @@ pub enum HelperInvocation {
     GatewayReload,
     GatewayPool,
     GatewayPoolRepair,
+    GatewayEnsure,
+    GatewayRestart,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -378,6 +389,8 @@ impl HelperInvocation {
                     Verb::GatewayReload => Self::GatewayReload,
                     Verb::GatewayPool => Self::GatewayPool,
                     Verb::GatewayPoolRepair => Self::GatewayPoolRepair,
+                    Verb::GatewayEnsure => Self::GatewayEnsure,
+                    Verb::GatewayRestart => Self::GatewayRestart,
                     Verb::Validate
                     | Verb::RefreshProfile
                     | Verb::Export
@@ -407,6 +420,8 @@ impl HelperInvocation {
             Self::GatewayReload => Verb::GatewayReload,
             Self::GatewayPool => Verb::GatewayPool,
             Self::GatewayPoolRepair => Verb::GatewayPoolRepair,
+            Self::GatewayEnsure => Verb::GatewayEnsure,
+            Self::GatewayRestart => Verb::GatewayRestart,
         }
     }
 

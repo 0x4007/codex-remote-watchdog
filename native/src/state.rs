@@ -61,6 +61,24 @@ pub struct HostState {
     /// and recurrence can alert again without repeating within one outage.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gateway_outage_alerted: Option<bool>,
+    /// Consecutive cycles whose gateway listener/health was observably down.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub gateway_unhealthy_cycles: u32,
+    /// Durable one-hour reservation for the start action.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gateway_ensure_attempt_ms: Option<i64>,
+    /// Durable six-hour reservation for the stuck-unit restart action.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gateway_restart_attempt_ms: Option<i64>,
+    /// Pending next-cycle verification outcome from gateway-ensure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gateway_ensure_pending: Option<String>,
+    /// Bounded reason retained until the next-cycle verification alert.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gateway_ensure_detail: Option<String>,
+    /// Last helper-reported service state: active, inactive or unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gateway_unit_state: Option<String>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -86,6 +104,12 @@ impl Default for HostState {
             gateway_outcome: None,
             gateway_outage_since_ms: None,
             gateway_outage_alerted: None,
+            gateway_unhealthy_cycles: 0,
+            gateway_ensure_attempt_ms: None,
+            gateway_restart_attempt_ms: None,
+            gateway_ensure_pending: None,
+            gateway_ensure_detail: None,
+            gateway_unit_state: None,
             extra: Map::new(),
         }
     }
@@ -606,6 +630,12 @@ pub fn advance_host_state(
         gateway_outcome: host.gateway_outcome.clone(),
         gateway_outage_since_ms: host.gateway_outage_since_ms,
         gateway_outage_alerted: host.gateway_outage_alerted,
+        gateway_unhealthy_cycles: host.gateway_unhealthy_cycles,
+        gateway_ensure_attempt_ms: host.gateway_ensure_attempt_ms,
+        gateway_restart_attempt_ms: host.gateway_restart_attempt_ms,
+        gateway_ensure_pending: host.gateway_ensure_pending.clone(),
+        gateway_ensure_detail: host.gateway_ensure_detail.clone(),
+        gateway_unit_state: host.gateway_unit_state.clone(),
         extra: host.extra.clone(),
     }
 }

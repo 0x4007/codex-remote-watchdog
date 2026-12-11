@@ -245,7 +245,7 @@ pub fn controller_entry_arguments(args: &[String]) -> Result<(), PlatformError> 
     }
 }
 
-/// Helper accepts exactly the existing 17-verb vocabulary and no other flag or
+/// Helper accepts exactly the existing 19-verb vocabulary and no other flag or
 /// operation. This does not replace OS enforcement.
 pub fn helper_entry_arguments(args: &[String]) -> Result<HelperInvocation, PlatformError> {
     HelperInvocation::parse(args).map_err(|_| PlatformError::InvalidEntrypoint)
@@ -278,7 +278,10 @@ pub fn fixed_operation_needs(operation: &FixedOperation) -> &'static [VerbNeed] 
         | FixedOperation::NativeRemoteStop { .. } => &[CodexCredentialsRead, Socket, CodexBinary],
         FixedOperation::CodexUpdate => &[CodexCredentialsRead, CodexBinary, Chatgpt],
         FixedOperation::DaemonLauncher { .. } => &[Launcher],
-        FixedOperation::GatewayListenerRead | FixedOperation::GatewayJobRead => &[ServiceRead],
+        FixedOperation::GatewayListenerRead
+        | FixedOperation::GatewayJobRead
+        | FixedOperation::GatewayUnitRead => &[ServiceRead],
+        FixedOperation::GatewayEnsureStart | FixedOperation::GatewayRestart => &[ServiceTools],
         FixedOperation::BoundSocketRead { .. } => &[ProcessTable],
         FixedOperation::PublishBoundSocket { .. } => &[Socket, ProcessTable],
         FixedOperation::ClearStalePrimarySocket => &[Socket, ProcessTable],
@@ -322,6 +325,9 @@ fn fixed_operation_name(operation: &FixedOperation) -> &'static str {
         FixedOperation::DaemonLauncher { .. } => "daemon-launcher",
         FixedOperation::GatewayListenerRead => "gateway-listener-read",
         FixedOperation::GatewayJobRead => "gateway-job-read",
+        FixedOperation::GatewayUnitRead => "gateway-unit-read",
+        FixedOperation::GatewayEnsureStart => "gateway-ensure-start",
+        FixedOperation::GatewayRestart => "gateway-restart",
         FixedOperation::BoundSocketRead { .. } => "bound-socket-read",
         FixedOperation::PublishBoundSocket { .. } => "publish-bound-socket",
         FixedOperation::ClearStalePrimarySocket => "clear-stale-primary-socket",
@@ -365,6 +371,9 @@ pub enum FixedOperationKind {
     DaemonLauncher,
     GatewayListenerRead,
     GatewayJobRead,
+    GatewayUnitRead,
+    GatewayEnsureStart,
+    GatewayRestart,
     BoundSocketRead,
     PublishBoundSocket,
     ClearStalePrimarySocket,
@@ -390,6 +399,9 @@ impl FixedOperationKind {
             FixedOperation::DaemonLauncher { .. } => Self::DaemonLauncher,
             FixedOperation::GatewayListenerRead => Self::GatewayListenerRead,
             FixedOperation::GatewayJobRead => Self::GatewayJobRead,
+            FixedOperation::GatewayUnitRead => Self::GatewayUnitRead,
+            FixedOperation::GatewayEnsureStart => Self::GatewayEnsureStart,
+            FixedOperation::GatewayRestart => Self::GatewayRestart,
             FixedOperation::BoundSocketRead { .. } => Self::BoundSocketRead,
             FixedOperation::PublishBoundSocket { .. } => Self::PublishBoundSocket,
             FixedOperation::ClearStalePrimarySocket => Self::ClearStalePrimarySocket,
@@ -709,7 +721,9 @@ fn read_profiles_for(
         | HelperInvocation::RestartDaemon
         | HelperInvocation::Update
         | HelperInvocation::GatewayReload
-        | HelperInvocation::GatewayPool => Some(vec![ProfileId::Primary]),
+        | HelperInvocation::GatewayPool
+        | HelperInvocation::GatewayEnsure
+        | HelperInvocation::GatewayRestart => Some(vec![ProfileId::Primary]),
     }
 }
 
@@ -785,6 +799,7 @@ fn fixed_operations_for(invocation: &HelperInvocation) -> Vec<FixedOperationKind
             operations.push(VersionManaged);
             operations.push(GatewayListenerRead);
             operations.push(GatewayJobRead);
+            operations.push(GatewayUnitRead);
         }
         Verb::RefreshProfile => {}
         Verb::Recover => {
@@ -816,6 +831,16 @@ fn fixed_operations_for(invocation: &HelperInvocation) -> Vec<FixedOperationKind
             operations.push(MacGatewayDefinitionReload);
         }
         Verb::GatewayPoolRepair => operations.push(ExternalOnlyGatewayPoolRepair),
+        Verb::GatewayEnsure => {
+            operations.push(GatewayUnitRead);
+            operations.push(GatewayJobRead);
+            operations.push(GatewayEnsureStart);
+        }
+        Verb::GatewayRestart => {
+            operations.push(GatewayUnitRead);
+            operations.push(GatewayJobRead);
+            operations.push(GatewayRestart);
+        }
     }
     operations
 }
@@ -853,6 +878,7 @@ pub fn endpoint_for(request: &crate::runtime::NetworkRequest) -> EndpointKind {
             kind:
                 GatewayReadKind::Models
                 | GatewayReadKind::AuthStatus
+                | GatewayReadKind::Health
                 | GatewayReadKind::AdminIdentity
                 | GatewayReadKind::AdminCapacity
                 | GatewayReadKind::UpstreamHealth,

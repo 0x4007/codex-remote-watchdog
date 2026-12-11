@@ -102,7 +102,7 @@ fn access_only_rejects_a_refresh_capable_or_unknown_auth_shape() {
 }
 
 #[test]
-fn all_seventeen_helper_invocations_freeze_typed_ssh_argv() {
+fn all_nineteen_helper_invocations_freeze_typed_ssh_argv() {
     let invocations = vec![
         HelperInvocation::Inspect,
         HelperInvocation::Probe,
@@ -131,6 +131,8 @@ fn all_seventeen_helper_invocations_freeze_typed_ssh_argv() {
         HelperInvocation::GatewayReload,
         HelperInvocation::GatewayPool,
         HelperInvocation::GatewayPoolRepair,
+        HelperInvocation::GatewayEnsure,
+        HelperInvocation::GatewayRestart,
     ];
     assert_eq!(invocations.len(), watchdog_native::ALL_VERBS.len());
     let release =

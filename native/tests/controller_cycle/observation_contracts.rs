@@ -68,6 +68,14 @@ impl RuntimePort for HelperRuntime {
         };
         let body = match kind {
             GatewayReadKind::Models => json!({"data": [{"id": "fixture"}]}),
+            GatewayReadKind::Health => {
+                return Ok(HttpReply {
+                    status: 200,
+                    body: br#"{"status":"available"}"#.to_vec(),
+                    headers: Default::default(),
+                    truncated: false,
+                });
+            }
             GatewayReadKind::AuthStatus => {
                 return Ok(HttpReply {
                     status: 401,
@@ -140,6 +148,7 @@ impl RuntimePort for HelperRuntime {
                 0,
                 b"bun 42 fixture 10u IPv4 TCP 127.0.0.1:7999 (LISTEN)\n".to_vec(),
             ),
+            FixedOperation::GatewayUnitRead => process_output(0, b"active\n".to_vec()),
             _ => panic!("the helper fixture cannot perform a mutating operation"),
         })
     }

@@ -18,7 +18,7 @@ use std::time::Duration;
 const RECOVERY_DEADLINE: Duration = Duration::from_millis(40_000);
 const GATEWAY_RELOAD_DEADLINE: Duration = Duration::from_millis(90_000);
 
-const REQUIRED_VERBS: [&str; 13] = [
+const REQUIRED_VERBS: [&str; 15] = [
     "cycle",
     "inspect",
     "probe",
@@ -32,6 +32,8 @@ const REQUIRED_VERBS: [&str; 13] = [
     "config-ensure",
     "gateway-reload",
     "gateway-pool",
+    "gateway-ensure",
+    "gateway-restart",
 ];
 
 pub(super) async fn run_cycle<S, R, C>(

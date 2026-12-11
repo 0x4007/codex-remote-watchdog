@@ -65,6 +65,10 @@ pub struct GatewayEvaluation {
     pub applicable: Option<bool>,
     pub reachable: Option<bool>,
     pub listener: GatewayListenerState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit_state: Option<String>,
     #[serde(default)]
     pub auth: Option<GatewayAuthFacts>,
     pub plist_trusted: Option<bool>,

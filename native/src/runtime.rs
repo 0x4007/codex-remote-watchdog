@@ -127,6 +127,7 @@ impl fmt::Debug for HelperRun {
 pub enum GatewayReadKind {
     Models,
     AuthStatus,
+    Health,
     AdminIdentity,
     AdminCapacity,
     UpstreamHealth,
@@ -313,6 +314,9 @@ pub enum FixedOperation {
     },
     GatewayListenerRead,
     GatewayJobRead,
+    GatewayUnitRead,
+    GatewayEnsureStart,
+    GatewayRestart,
     BoundSocketRead {
         daemon_pid: u32,
     },

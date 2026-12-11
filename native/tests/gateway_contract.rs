@@ -68,6 +68,7 @@ fn gateway_listener_and_auth_classification_keep_unknown_distinct() {
         bind: GatewayBindScope::Lan,
         reachable: Some(true),
         refused: false,
+        health: None,
         auth: None,
     };
     assert_eq!(
@@ -86,6 +87,7 @@ fn gateway_listener_and_auth_classification_keep_unknown_distinct() {
         bind: GatewayBindScope::Absent,
         reachable: Some(false),
         refused: true,
+        health: None,
         auth: None,
     };
     assert_eq!(
@@ -96,6 +98,7 @@ fn gateway_listener_and_auth_classification_keep_unknown_distinct() {
         bind: GatewayBindScope::Lan,
         reachable: None,
         refused: false,
+        health: None,
         auth: None,
     };
     assert_eq!(
@@ -131,6 +134,7 @@ fn input(stale: bool) -> GatewayInput {
         uid_match: true,
         applicable: Some(true),
         listener: GatewayListenerState::Unreachable,
+        health: None,
         auth: None,
         plist_trusted: Some(true),
         plist_detail: None,

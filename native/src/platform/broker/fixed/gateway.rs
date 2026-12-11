@@ -14,6 +14,7 @@ use std::time::Duration;
 const GATEWAY_JOB: &str = "gui/501/com.ubiquity.ai.local";
 const GATEWAY_PLIST: &str = "/Users/nv/Library/LaunchAgents/com.ubiquity.ai.local.plist";
 const GATEWAY_PORT: &str = "7999";
+const VPS_GATEWAY_UNIT: &str = "ai-ubq-fi.service";
 
 pub(super) fn listener_spec(
     _supervisor: &Supervisor,
@@ -47,6 +48,71 @@ pub(super) fn job_spec(
     ))
 }
 
+pub(super) fn unit_spec(
+) -> Result<(PathBuf, Vec<String>, Option<BTreeMap<String, String>>), RuntimeError> {
+    if cfg!(target_os = "macos") {
+        return Err(RuntimeError::InvalidRequest);
+    }
+    Ok((
+        PathBuf::from("/usr/bin/systemctl"),
+        vec![
+            "show".to_owned(),
+            "--property=ActiveState".to_owned(),
+            "--value".to_owned(),
+            VPS_GATEWAY_UNIT.to_owned(),
+        ],
+        Some(BTreeMap::new()),
+    ))
+}
+
+pub(super) fn ensure_start_spec(
+) -> Result<(PathBuf, Vec<String>, Option<BTreeMap<String, String>>), RuntimeError> {
+    if cfg!(target_os = "macos") {
+        Ok((
+            PathBuf::from("/bin/launchctl"),
+            vec!["kickstart".to_owned(), GATEWAY_JOB.to_owned()],
+            Some(BTreeMap::new()),
+        ))
+    } else {
+        Ok((
+            PathBuf::from("/usr/bin/sudo"),
+            vec![
+                "-n".to_owned(),
+                "/usr/bin/systemctl".to_owned(),
+                "start".to_owned(),
+                VPS_GATEWAY_UNIT.to_owned(),
+            ],
+            None,
+        ))
+    }
+}
+
+pub(super) fn restart_spec(
+) -> Result<(PathBuf, Vec<String>, Option<BTreeMap<String, String>>), RuntimeError> {
+    if cfg!(target_os = "macos") {
+        Ok((
+            PathBuf::from("/bin/launchctl"),
+            vec![
+                "kickstart".to_owned(),
+                "-k".to_owned(),
+                GATEWAY_JOB.to_owned(),
+            ],
+            Some(BTreeMap::new()),
+        ))
+    } else {
+        Ok((
+            PathBuf::from("/usr/bin/sudo"),
+            vec![
+                "-n".to_owned(),
+                "/usr/bin/systemctl".to_owned(),
+                "restart".to_owned(),
+                VPS_GATEWAY_UNIT.to_owned(),
+            ],
+            None,
+        ))
+    }
+}
+
 pub(super) async fn execute(
     supervisor: &Supervisor,
     operation: &FixedOperation,
@@ -60,6 +126,24 @@ pub(super) async fn execute(
         }
         FixedOperation::GatewayJobRead => {
             let spec = gateway_spec(supervisor, job_spec(supervisor)?, operation)?;
+            supervisor
+                .run_fixtureable_fixed_spec(operation, FixedFixturePhase::Main, &spec)
+                .await
+        }
+        FixedOperation::GatewayUnitRead => {
+            let spec = gateway_spec(supervisor, unit_spec()?, operation)?;
+            supervisor
+                .run_fixtureable_fixed_spec(operation, FixedFixturePhase::Main, &spec)
+                .await
+        }
+        FixedOperation::GatewayEnsureStart => {
+            let spec = gateway_spec(supervisor, ensure_start_spec()?, operation)?;
+            supervisor
+                .run_fixtureable_fixed_spec(operation, FixedFixturePhase::Main, &spec)
+                .await
+        }
+        FixedOperation::GatewayRestart => {
+            let spec = gateway_spec(supervisor, restart_spec()?, operation)?;
             supervisor
                 .run_fixtureable_fixed_spec(operation, FixedFixturePhase::Main, &spec)
                 .await

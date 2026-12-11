@@ -47,16 +47,22 @@ async fn listener_facts<R: RuntimePort>(
             GATEWAY_AUTH_PATH_STATUS_EXPECTATION
         }
     };
-    if !scope.allows(VerbNeed::ServiceRead) {
-        return (
+    let unknown = |detail: Option<String>| {
+        (
             GatewayListenerFacts {
                 bind: GatewayBindScope::Unknown,
                 reachable: None,
                 refused: false,
+                health: None,
                 auth: None,
             },
-            Some("gateway listener capability denied: serviceRead".to_owned()),
-        );
+            detail,
+        )
+    };
+    if !scope.allows(VerbNeed::ServiceRead) {
+        return unknown(Some(
+            "gateway listener capability denied: serviceRead".to_owned(),
+        ));
     }
     let read = match runtime
         .fixed_operation(FixedOperation::GatewayListenerRead)
@@ -64,27 +70,11 @@ async fn listener_facts<R: RuntimePort>(
     {
         Ok(read) => read,
         Err(RuntimeError::Denied) => {
-            return (
-                GatewayListenerFacts {
-                    bind: GatewayBindScope::Unknown,
-                    reachable: None,
-                    refused: false,
-                    auth: None,
-                },
-                Some("gateway listener capability denied: serviceRead".to_owned()),
-            );
+            return unknown(Some(
+                "gateway listener capability denied: serviceRead".to_owned(),
+            ))
         }
-        Err(_) => {
-            return (
-                GatewayListenerFacts {
-                    bind: GatewayBindScope::Unknown,
-                    reachable: None,
-                    refused: false,
-                    auth: None,
-                },
-                Some("gateway listener table was unreadable".to_owned()),
-            );
-        }
+        Err(_) => return unknown(Some("gateway listener table was unreadable".to_owned())),
     };
     let mut bind = if read.timed_out || read.code.is_none() {
         GatewayBindScope::Unknown
@@ -94,51 +84,60 @@ async fn listener_facts<R: RuntimePort>(
     if bind == GatewayBindScope::Absent && !matches!(read.code, Some(0) | Some(1)) {
         bind = GatewayBindScope::Unknown;
     }
-    match auth_status(runtime).await {
-        Ok(status) => (
-            GatewayListenerFacts {
-                bind,
-                reachable: Some(true),
-                refused: false,
-                auth: Some(classify_gateway_auth(status, expected)),
-            },
-            None,
-        ),
-        Err(RuntimeError::Denied) => (
-            GatewayListenerFacts {
-                bind,
-                reachable: None,
-                refused: false,
-                auth: Some(classify_gateway_auth(None, expected)),
-            },
-            Some("gateway auth status read capability denied".to_owned()),
-        ),
-        Err(RuntimeError::Deadline) => (
-            GatewayListenerFacts {
-                bind,
-                reachable: None,
-                refused: false,
-                auth: Some(classify_gateway_auth(None, expected)),
-            },
-            Some("gateway auth status read timed out".to_owned()),
-        ),
-        Err(_) => {
-            let reachable = match bind {
-                GatewayBindScope::Lan | GatewayBindScope::Loopback => Some(true),
-                GatewayBindScope::Absent => Some(false),
-                GatewayBindScope::Unknown => None,
-            };
+    let mut skip_health = false;
+    let mut force_unknown_reachability = false;
+    let (auth, detail) = match auth_status(runtime).await {
+        Ok(status) => (Some(classify_gateway_auth(status, expected)), None),
+        Err(RuntimeError::Denied) => {
+            skip_health = true;
+            force_unknown_reachability = true;
             (
-                GatewayListenerFacts {
-                    bind,
-                    reachable,
-                    refused: bind == GatewayBindScope::Absent,
-                    auth: Some(classify_gateway_auth(None, expected)),
-                },
-                None,
+                Some(classify_gateway_auth(None, expected)),
+                Some("gateway auth status read capability denied".to_owned()),
             )
         }
-    }
+        Err(RuntimeError::Deadline) => {
+            skip_health = true;
+            force_unknown_reachability = true;
+            (
+                Some(classify_gateway_auth(None, expected)),
+                Some("gateway auth status read timed out".to_owned()),
+            )
+        }
+        Err(_) => (Some(classify_gateway_auth(None, expected)), None),
+    };
+    let reachable = if force_unknown_reachability {
+        None
+    } else {
+        match bind {
+            GatewayBindScope::Lan | GatewayBindScope::Loopback => Some(true),
+            GatewayBindScope::Absent => Some(false),
+            GatewayBindScope::Unknown => None,
+        }
+    };
+    let health = if skip_health {
+        None
+    } else {
+        match runtime
+            .network(NetworkRequest::GatewayRead {
+                kind: GatewayReadKind::Health,
+            })
+            .await
+        {
+            Ok(reply) => Some(reply.status),
+            Err(_) => None,
+        }
+    };
+    (
+        GatewayListenerFacts {
+            bind,
+            reachable,
+            refused: bind == GatewayBindScope::Absent,
+            health,
+            auth,
+        },
+        detail,
+    )
 }
 
 async fn job_facts<R: RuntimePort>(runtime: &mut R) -> Option<GatewayJobFacts> {
@@ -190,6 +189,11 @@ pub async fn host_gateway_evaluation<R: RuntimePort>(
             }
             let (listener, listener_detail) = classify_gateway_listener(&facts, false);
             let mut evaluation = evaluate_vps_gateway(listener, facts.auth.clone());
+            evaluation.health = facts.health;
+            if matches!(scope.invocation, crate::verb::HelperInvocation::Cycle) {
+                let (state, _) = unit_state(scope, runtime).await;
+                evaluation.unit_state = Some(state.as_str().to_owned());
+            }
             if evaluation.detail.is_none() {
                 evaluation.detail = listener_detail;
             }
@@ -204,6 +208,7 @@ pub async fn host_gateway_evaluation<R: RuntimePort>(
                 uid_match,
                 applicable: None,
                 listener: crate::gateway::GatewayListenerState::Unknown,
+                health: None,
                 auth: None,
                 plist_trusted: None,
                 plist_detail: None,
@@ -222,6 +227,7 @@ pub async fn host_gateway_evaluation<R: RuntimePort>(
                 input.plist_detail = Some(detail);
                 return evaluate_gateway(input);
             }
+            input.health = facts.health;
             input.auth = facts.auth.clone();
             let (listener, listener_detail) = classify_gateway_listener(&facts, true);
             input.listener = listener;
@@ -230,7 +236,12 @@ pub async fn host_gateway_evaluation<R: RuntimePort>(
                 || listener == crate::gateway::GatewayListenerState::LoopbackOnly
                 || listener == crate::gateway::GatewayListenerState::Unknown
             {
-                return evaluate_gateway(input);
+                let job = job_facts(runtime).await;
+                let unit = parse_mac_job_state(job.clone());
+                input.loaded = job;
+                let mut evaluation = evaluate_gateway(input);
+                evaluation.unit_state = Some(unit.as_str().to_owned());
+                return evaluation;
             }
             let trust = inspect_trusted_plist(&plist, GATEWAY_JOB_UID);
             input.plist_trusted = Some(trust.trusted);
@@ -240,8 +251,12 @@ pub async fn host_gateway_evaluation<R: RuntimePort>(
             if trust.trusted {
                 input.on_disk_arguments = on_disk_arguments(scope);
             }
-            input.loaded = job_facts(runtime).await;
-            evaluate_gateway(input)
+            let job = job_facts(runtime).await;
+            let unit = parse_mac_job_state(job.clone());
+            input.loaded = job;
+            let mut evaluation = evaluate_gateway(input);
+            evaluation.unit_state = Some(unit.as_str().to_owned());
+            evaluation
         }
         ExecutionTarget::LocalPi => not_applicable_gateway(),
     }
@@ -713,6 +728,341 @@ where
         serde_json::to_value(&after).unwrap_or(Value::Null),
     );
     envelope("gateway-pool-repair", ok, None, fields)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GatewayUnitState {
+    Active,
+    Inactive,
+    Unknown,
+}
+
+impl GatewayUnitState {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Inactive => "inactive",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+fn parse_vps_unit_state(output: &crate::process::ProcessOutput) -> GatewayUnitState {
+    if output.timed_out || output.code != Some(0) {
+        return GatewayUnitState::Unknown;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    match text.lines().next().unwrap_or_default().trim() {
+        "active" | "activating" | "reloading" => GatewayUnitState::Active,
+        "inactive" | "failed" => GatewayUnitState::Inactive,
+        _ => GatewayUnitState::Unknown,
+    }
+}
+
+fn parse_mac_job_state(facts: Option<GatewayJobFacts>) -> GatewayUnitState {
+    match facts {
+        Some(facts) if facts.known && facts.state.as_deref() == Some("running") => {
+            GatewayUnitState::Active
+        }
+        Some(facts) if facts.known => GatewayUnitState::Inactive,
+        _ => GatewayUnitState::Unknown,
+    }
+}
+
+async fn unit_state<R: RuntimePort>(
+    scope: &HelperScope,
+    runtime: &mut R,
+) -> (GatewayUnitState, Option<String>) {
+    match scope.target {
+        ExecutionTarget::Remote(HostId::Vps) => {
+            match runtime
+                .fixed_operation(FixedOperation::GatewayUnitRead)
+                .await
+            {
+                Ok(output) => {
+                    let state = parse_vps_unit_state(&output);
+                    let detail = (state == GatewayUnitState::Unknown).then(|| {
+                        if output.timed_out {
+                            "gateway unit state read timed out".to_owned()
+                        } else {
+                            format!(
+                                "gateway unit state read exit {}",
+                                output
+                                    .code
+                                    .map(|code| code.to_string())
+                                    .unwrap_or_else(|| "unknown".to_owned())
+                            )
+                        }
+                    });
+                    (state, detail)
+                }
+                Err(RuntimeError::Denied) => (
+                    GatewayUnitState::Unknown,
+                    Some("gateway unit state capability denied".to_owned()),
+                ),
+                Err(_) => (
+                    GatewayUnitState::Unknown,
+                    Some("gateway unit state backend unavailable".to_owned()),
+                ),
+            }
+        }
+        ExecutionTarget::Remote(HostId::Mac) => {
+            let facts = job_facts(runtime).await;
+            let state = parse_mac_job_state(facts);
+            let detail = (state == GatewayUnitState::Unknown)
+                .then(|| "gateway job state is not readable".to_owned());
+            (state, detail)
+        }
+        ExecutionTarget::LocalPi => (
+            GatewayUnitState::Unknown,
+            Some("no gateway target on this host".to_owned()),
+        ),
+    }
+}
+
+fn command_failure(output: &crate::process::ProcessOutput) -> Option<String> {
+    if output.timed_out {
+        return Some("service command timed out".to_owned());
+    }
+    if output.code != Some(0) {
+        return Some(format!(
+            "service command exit {}",
+            output
+                .code
+                .map(|code| code.to_string())
+                .unwrap_or_else(|| "unknown".to_owned())
+        ));
+    }
+    None
+}
+
+async fn state_after<R: RuntimePort>(scope: &HelperScope, runtime: &mut R) -> GatewayUnitState {
+    let mut state = GatewayUnitState::Unknown;
+    for attempt in 0..5 {
+        state = unit_state(scope, runtime).await.0;
+        if state == GatewayUnitState::Active {
+            return state;
+        }
+        if attempt < 4 {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        }
+    }
+    state
+}
+
+fn gateway_envelope(
+    op: &str,
+    ok: bool,
+    detail: Option<String>,
+    host: &str,
+    result: &str,
+    action: &str,
+    state: GatewayUnitState,
+) -> crate::protocol::HelperEnvelope {
+    let mut fields = Map::new();
+    fields.insert("host".to_owned(), Value::String(host.to_owned()));
+    fields.insert("result".to_owned(), Value::String(result.to_owned()));
+    fields.insert("action".to_owned(), Value::String(action.to_owned()));
+    fields.insert(
+        "activeState".to_owned(),
+        Value::String(state.as_str().to_owned()),
+    );
+    super::envelope(op, ok, detail, fields)
+}
+
+pub async fn gateway_ensure<R: RuntimePort>(
+    scope: &HelperScope,
+    runtime: &mut R,
+) -> crate::protocol::HelperEnvelope {
+    if !matches!(scope.target, ExecutionTarget::Remote(_)) {
+        return gateway_envelope(
+            "gateway-ensure",
+            false,
+            Some("no gateway target on this host".to_owned()),
+            scope.host_name(),
+            "not-eligible",
+            "none",
+            GatewayUnitState::Unknown,
+        );
+    }
+    let (before, read_detail) = unit_state(scope, runtime).await;
+    match before {
+        GatewayUnitState::Active => gateway_envelope(
+            "gateway-ensure",
+            true,
+            None,
+            scope.host_name(),
+            "running",
+            "none",
+            before,
+        ),
+        GatewayUnitState::Inactive => {
+            let output = match runtime
+                .fixed_operation(FixedOperation::GatewayEnsureStart)
+                .await
+            {
+                Ok(output) => output,
+                Err(RuntimeError::Denied) => {
+                    return gateway_envelope(
+                        "gateway-ensure",
+                        false,
+                        Some("gateway start capability denied".to_owned()),
+                        scope.host_name(),
+                        "start-failed",
+                        "start",
+                        before,
+                    )
+                }
+                Err(_) => {
+                    return gateway_envelope(
+                        "gateway-ensure",
+                        false,
+                        Some("gateway start backend unavailable".to_owned()),
+                        scope.host_name(),
+                        "start-failed",
+                        "start",
+                        before,
+                    )
+                }
+            };
+            if let Some(detail) = command_failure(&output) {
+                return gateway_envelope(
+                    "gateway-ensure",
+                    false,
+                    Some(detail),
+                    scope.host_name(),
+                    "start-failed",
+                    "start",
+                    before,
+                );
+            }
+            let after = state_after(scope, runtime).await;
+            if after == GatewayUnitState::Active {
+                gateway_envelope(
+                    "gateway-ensure",
+                    true,
+                    None,
+                    scope.host_name(),
+                    "started",
+                    "start",
+                    after,
+                )
+            } else {
+                gateway_envelope(
+                    "gateway-ensure",
+                    false,
+                    Some("gateway unit did not become active after start".to_owned()),
+                    scope.host_name(),
+                    "start-failed",
+                    "start",
+                    after,
+                )
+            }
+        }
+        GatewayUnitState::Unknown => gateway_envelope(
+            "gateway-ensure",
+            false,
+            read_detail,
+            scope.host_name(),
+            "state-unknown",
+            "none",
+            before,
+        ),
+    }
+}
+
+pub async fn gateway_restart<R: RuntimePort>(
+    scope: &HelperScope,
+    runtime: &mut R,
+) -> crate::protocol::HelperEnvelope {
+    if !matches!(scope.target, ExecutionTarget::Remote(_)) {
+        return gateway_envelope(
+            "gateway-restart",
+            false,
+            Some("no gateway target on this host".to_owned()),
+            scope.host_name(),
+            "not-eligible",
+            "none",
+            GatewayUnitState::Unknown,
+        );
+    }
+    let (before, read_detail) = unit_state(scope, runtime).await;
+    if before != GatewayUnitState::Active {
+        return gateway_envelope(
+            "gateway-restart",
+            false,
+            read_detail.or_else(|| Some("gateway unit is not active".to_owned())),
+            scope.host_name(),
+            if before == GatewayUnitState::Inactive {
+                "not-active"
+            } else {
+                "state-unknown"
+            },
+            "none",
+            before,
+        );
+    }
+    let output = match runtime
+        .fixed_operation(FixedOperation::GatewayRestart)
+        .await
+    {
+        Ok(output) => output,
+        Err(RuntimeError::Denied) => {
+            return gateway_envelope(
+                "gateway-restart",
+                false,
+                Some("gateway restart capability denied".to_owned()),
+                scope.host_name(),
+                "restart-failed",
+                "restart",
+                before,
+            )
+        }
+        Err(_) => {
+            return gateway_envelope(
+                "gateway-restart",
+                false,
+                Some("gateway restart backend unavailable".to_owned()),
+                scope.host_name(),
+                "restart-failed",
+                "restart",
+                before,
+            )
+        }
+    };
+    if let Some(detail) = command_failure(&output) {
+        return gateway_envelope(
+            "gateway-restart",
+            false,
+            Some(detail),
+            scope.host_name(),
+            "restart-failed",
+            "restart",
+            before,
+        );
+    }
+    let after = state_after(scope, runtime).await;
+    if after == GatewayUnitState::Active {
+        gateway_envelope(
+            "gateway-restart",
+            true,
+            None,
+            scope.host_name(),
+            "restarted",
+            "restart",
+            after,
+        )
+    } else {
+        gateway_envelope(
+            "gateway-restart",
+            false,
+            Some("gateway unit is not active after restart".to_owned()),
+            scope.host_name(),
+            "restart-failed",
+            "restart",
+            after,
+        )
+    }
 }
 
 #[cfg(test)]

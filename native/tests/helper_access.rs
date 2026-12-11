@@ -573,7 +573,7 @@ async fn config_ensure_adds_only_absent_keys_and_preserves_an_explicit_false() {
 }
 
 #[tokio::test]
-async fn all_seventeen_verbs_leave_the_unresolved_foundation_path() {
+async fn all_nineteen_verbs_leave_the_unresolved_foundation_path() {
     let temp = TempDir::new().unwrap();
     write_native(
         temp.path(),
@@ -616,6 +616,8 @@ async fn all_seventeen_verbs_leave_the_unresolved_foundation_path() {
         HelperInvocation::GatewayReload,
         HelperInvocation::GatewayPool,
         HelperInvocation::GatewayPoolRepair,
+        HelperInvocation::GatewayEnsure,
+        HelperInvocation::GatewayRestart,
     ];
     assert_eq!(invocations.len(), ALL_VERBS.len());
     for invocation in invocations {

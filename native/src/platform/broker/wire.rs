@@ -140,6 +140,9 @@ pub(super) enum BrokerRequest {
     },
     FixedGatewayListenerRead,
     FixedGatewayJobRead,
+    FixedGatewayUnitRead,
+    FixedGatewayEnsureStart,
+    FixedGatewayRestart,
     FixedBoundSocketRead {
         daemon_pid: u32,
     },

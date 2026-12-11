@@ -33,6 +33,8 @@ pub struct GatewayListenerFacts {
     pub reachable: Option<bool>,
     pub refused: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth: Option<GatewayAuthFacts>,
 }
 
@@ -52,6 +54,7 @@ pub struct GatewayInput {
     pub uid_match: bool,
     pub applicable: Option<bool>,
     pub listener: super::GatewayListenerState,
+    pub health: Option<u16>,
     pub auth: Option<GatewayAuthFacts>,
     pub plist_trusted: Option<bool>,
     pub plist_detail: Option<String>,
@@ -219,6 +222,8 @@ pub fn evaluate_gateway(input: GatewayInput) -> GatewayEvaluation {
         applicable: input.applicable,
         reachable: listener_reachable(input.listener),
         listener: input.listener,
+        health: input.health,
+        unit_state: None,
         auth: input.auth.clone(),
         plist_trusted: input.plist_trusted,
         job_failed_or_not_running: None,
@@ -351,6 +356,8 @@ pub fn evaluate_gateway(input: GatewayInput) -> GatewayEvaluation {
         applicable: Some(true),
         reachable: Some(false),
         listener: input.listener,
+        health: input.health,
+        unit_state: None,
         auth: input.auth,
         plist_trusted: Some(true),
         job_failed_or_not_running: Some(failed),
@@ -378,6 +385,8 @@ pub fn evaluate_vps_gateway(
         applicable: Some(true),
         reachable: listener_reachable(listener),
         listener,
+        health: None,
+        unit_state: None,
         auth: auth.clone(),
         plist_trusted: None,
         job_failed_or_not_running: None,
@@ -433,6 +442,8 @@ pub fn not_applicable_gateway() -> GatewayEvaluation {
         applicable: Some(false),
         reachable: None,
         listener: super::GatewayListenerState::Unknown,
+        health: None,
+        unit_state: None,
         auth: None,
         plist_trusted: None,
         job_failed_or_not_running: None,

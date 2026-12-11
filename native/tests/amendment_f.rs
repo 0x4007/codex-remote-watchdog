@@ -218,7 +218,7 @@ fn verified_socket_shape_is_narrow() {
 }
 
 #[test]
-fn platform_entrypoints_are_no_arg_and_exact_seventeen_verbs() {
+fn platform_entrypoints_are_no_arg_and_exact_nineteen_verbs() {
     assert!(controller_entry_arguments(&[]).is_ok());
     assert!(matches!(
         controller_entry_arguments(&["--help".to_owned()]),
@@ -247,8 +247,10 @@ fn platform_entrypoints_are_no_arg_and_exact_seventeen_verbs() {
         vec!["gateway-reload".to_owned()],
         vec!["gateway-pool".to_owned()],
         vec!["gateway-pool-repair".to_owned()],
+        vec!["gateway-ensure".to_owned()],
+        vec!["gateway-restart".to_owned()],
     ];
-    assert_eq!(helpers.len(), 17);
+    assert_eq!(helpers.len(), 19);
     for args in helpers {
         let invocation = helper_entry_arguments(&args).unwrap();
         assert_eq!(invocation.verb().as_str(), args[0]);
