@@ -22,14 +22,21 @@ inline std::string json_bytes(const core::Json& value) {
 
 class AccessRuntime : public FixtureRuntime {
 public:
+    unsigned network_calls = 0;
     unsigned usage_calls = 0;
+    unsigned socket_calls = 0;
     unsigned rpc_calls = 0;
     unsigned fixed_calls = 0;
+    std::optional<credentials::AccessEnvelope> usage_candidate;
     bool socket_present = false;
     std::optional<core::RuntimeError> socket_error;
     core::Json body = parse(R"({"plan_type":"plus","rate_limit":{}})");
 
     core::Result<core::HttpReply, core::RuntimeError> network(const core::NetworkRequest& request) override {
+        ++network_calls;
+        if (const auto* candidate = std::get_if<core::network::UsageCandidate>(&request)) {
+            usage_candidate = candidate->envelope();
+        }
         if (std::holds_alternative<core::network::Usage>(request) ||
             std::holds_alternative<core::network::UsageCandidate>(request)) {
             ++usage_calls;
@@ -45,6 +52,7 @@ public:
         return core::RuntimeError::unresolved;
     }
     core::Result<bool, core::RuntimeError> socket_state(const core::ProfileId&) override {
+        ++socket_calls;
         if (socket_error) return *socket_error;
         return socket_present;
     }
@@ -64,10 +72,11 @@ public:
     }
 };
 
-inline std::string native_store(std::int64_t expires = ACCESS_NOW + 3'600'000) {
+inline std::string native_store(std::int64_t expires = ACCESS_NOW + 3'600'000,
+        std::string_view account = "fabricated-account", std::string_view user = "fabricated-user") {
     const core::Json claims(core::JsonObject{
         {"exp", expires / 1000}, {"https://api.openai.com/auth", core::JsonObject{
-            {"chatgpt_account_id", "fabricated-account"}, {"chatgpt_user_id", "fabricated-user"}}}
+            {"chatgpt_account_id", account}, {"chatgpt_user_id", user}}}
     });
     auto encoded = encode_base64(bytes(json_bytes(claims)));
     std::replace(encoded.begin(), encoded.end(), '+', '-');
@@ -75,7 +84,7 @@ inline std::string native_store(std::int64_t expires = ACCESS_NOW + 3'600'000) {
     while (encoded.ends_with('=')) encoded.pop_back();
     return json_bytes(core::JsonObject{
         {"auth_mode", "chatgpt"}, {"tokens", core::JsonObject{
-            {"access_token", "e30." + encoded + ".fabricated"}, {"account_id", "fabricated-account"},
+            {"access_token", "e30." + encoded + ".fabricated"}, {"account_id", account},
             {"refresh_token", "FABRICATED-NONFUNCTIONAL-REFRESH"}}}, {"last_refresh", "2027-01-15T07:00:00.000Z"}});
 }
 
@@ -85,12 +94,13 @@ struct BoundLeaf {
     std::vector<std::uint8_t> leaf;
 };
 
-inline BoundLeaf bound_leaf() {
-    auto source = native_store();
+inline BoundLeaf bound_leaf(std::int64_t expires = ACCESS_NOW + 3'600'000,
+        credentials::AccessOwnerHost owner = credentials::AccessOwnerHost::vps) {
+    auto source = native_store(expires);
     const auto auth = credentials::project_access(bytes(source), ACCESS_NOW);
     expect(auth.has_value(), "project synthetic owner");
     auto leaf = credentials::auth_bytes(*auth);
-    credentials::AccessBinding binding{credentials::AccessOwnerHost::vps, credentials::SharedProfile::primary,
+    credentials::AccessBinding binding{owner, credentials::SharedProfile::primary,
         credentials::sha256_hex(source), credentials::sha256_hex(leaf),
         credentials::account_hash("fabricated-account"), credentials::user_hash("fabricated-user"), {}};
     return {{std::move(binding), std::string(credentials::ACCESS_SHARING),
@@ -101,10 +111,10 @@ inline void file_backend(const std::filesystem::path& home) {
     write_fixture(home / ".codex/config.toml", "cli_auth_credentials_store = \"file\"\n");
 }
 
-inline void store_native(const std::filesystem::path& home) {
+inline void store_native(const std::filesystem::path& home, std::string_view store = native_store()) {
     file_backend(home);
     const auto path = home / ".codex/auth.json";
-    write_fixture(path, native_store());
+    write_fixture(path, store);
     expect(::chmod(path.c_str(), 0600) == 0, "set synthetic store mode");
 }
 
@@ -124,10 +134,11 @@ inline std::vector<std::uint8_t> wire(const credentials::AccessEnvelope& envelop
 }
 
 inline core::HelperEnvelope import_leaf(const std::filesystem::path& home, const BoundLeaf& bound,
-        AccessRuntime& runtime, std::optional<std::string> expected = {}) {
+        AccessRuntime& runtime, std::optional<std::string> expected = {},
+        core::ExecutionTarget target = core::ExecutionTarget::remote(core::HostId::vps)) {
     const auto invocation = core::HelperInvocation::make_import(id("primary"), std::move(expected),
                                                                 bound.envelope.binding.account_id_hash);
-    return run(home, *invocation, runtime, wire(bound.envelope));
+    return run(home, *invocation, runtime, wire(bound.envelope), target);
 }
 
 inline BoundLeaf store_bound_adopt(const std::filesystem::path& home) {

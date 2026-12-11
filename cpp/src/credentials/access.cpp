@@ -94,19 +94,45 @@ std::optional<accounts::Profile> import_profile(const fs::path& home, const core
     return selected;
 }
 
-SharedAccessResult<void> check_destination_owner(const fs::path& home, const core::ProfileId& profile,
-                                                 Bytes current, const AccessBinding& expected) {
+AccessOwnerHost owner_host_of_target(core::ExecutionTarget target) {
+    const auto host = target.remote_host();
+    if (!host) {
+        return AccessOwnerHost::pi;
+    }
+    return *host == core::HostId::vps ? AccessOwnerHost::vps : AccessOwnerHost::mac;
+}
+
+SharedAccessResult<void> check_destination_owner(const fs::path& home, core::ExecutionTarget target,
+    const core::ProfileId& profile, Bytes current, const AccessEnvelope& envelope) {
+    const auto& expected = envelope.binding;
     const auto identity = access_identity(current);
     if (!identity || account_hash(identity->account) != expected.account_id_hash
         || user_hash(identity->user) != expected.user_id_hash) {
         return detail_error("destination identity is unknown or differs");
     }
+    const auto& handover = envelope.handover;
     if (identity->mode == CredentialMode::chatgpt) {
-        return detail_error("independent managed destination preserved");
+        if (!handover) {
+            return detail_error("independent managed destination preserved");
+        }
+        if (handover->previous_owner_host != owner_host_of_target(target)
+            || handover->previous_owner_profile != expected.owner_profile
+            || handover->previous_sha256 != sha256_hex(current)
+            || expected.owner_host == handover->previous_owner_host) {
+            return detail_error("owner handover precondition failed");
+        }
+        return {};
     }
     const auto previous = inspect_access_binding(home, profile, current);
-    if (!previous || previous->owner_host != expected.owner_host
-        || previous->owner_profile != expected.owner_profile) {
+    if (!previous) {
+        return detail_error("external destination owner is unproven or differs");
+    }
+    const bool same_owner = previous->owner_host == expected.owner_host
+        && previous->owner_profile == expected.owner_profile;
+    const bool handed_over = !same_owner && handover && handover->previous_owner_host == previous->owner_host
+        && handover->previous_owner_profile == previous->owner_profile
+        && handover->previous_sha256 == sha256_hex(current);
+    if (!same_owner && !handed_over) {
         return detail_error("external destination owner is unproven or differs");
     }
     return {};
@@ -265,9 +291,9 @@ SharedAccessResult<std::vector<std::uint8_t>> export_shared_access(
 }
 
 SharedAccessResult<ImportResult> import_shared_access(
-    const fs::path& home, const core::ProfileId& profile, std::optional<std::string_view> expected_sha,
-    std::string_view expected_account_hash, const AccessEnvelope& envelope, core::RuntimePort& runtime,
-    std::int64_t now_ms) {
+    const fs::path& home, core::ExecutionTarget target, const core::ProfileId& profile,
+    std::optional<std::string_view> expected_sha, std::string_view expected_account_hash,
+    const AccessEnvelope& envelope, core::RuntimePort& runtime, std::int64_t now_ms) {
     if (shared_profile(profile) != envelope.binding.owner_profile
         || expected_account_hash != envelope.binding.account_id_hash
         || !envelope.has_valid_shape(AccessOperation::import_profile)
@@ -278,14 +304,14 @@ SharedAccessResult<ImportResult> import_shared_access(
     if (!selected) {
         return detail_error("native file credential backend is unproven");
     }
-    return import_shared_access(home, *selected, expected_sha, expected_account_hash, envelope, runtime,
-                                now_ms);
+    return import_shared_access(home, target, *selected, expected_sha, expected_account_hash,
+                                envelope, runtime, now_ms);
 }
 
 SharedAccessResult<ImportResult> import_shared_access(
-    const fs::path& home, const accounts::Profile& profile, std::optional<std::string_view> expected_sha,
-    std::string_view expected_account_hash, const AccessEnvelope& envelope, core::RuntimePort& runtime,
-    std::int64_t now_ms) {
+    const fs::path& home, core::ExecutionTarget target, const accounts::Profile& profile,
+    std::optional<std::string_view> expected_sha, std::string_view expected_account_hash,
+    const AccessEnvelope& envelope, core::RuntimePort& runtime, std::int64_t now_ms) {
     if (shared_profile(profile.id) != envelope.binding.owner_profile
         || expected_account_hash != envelope.binding.account_id_hash
         || !envelope.has_valid_shape(AccessOperation::import_profile)
@@ -299,7 +325,7 @@ SharedAccessResult<ImportResult> import_shared_access(
     if (!current) {
         return detail_error("destination credential is not a regular file");
     }
-    const auto guard = *current ? check_destination_owner(home, profile.id, **current, envelope.binding)
+    const auto guard = *current ? check_destination_owner(home, target, profile.id, **current, envelope)
                                 : migration_idle(profile, false, runtime);
     if (!guard) {
         return guard.error();
@@ -334,7 +360,7 @@ SharedAccessResult<ImportResult> import_shared_access(
         return ImportResult{"import", false, profile.id, std::move(*mismatch), std::nullopt};
     }
     if (*snapshot) {
-        const auto latest = check_destination_owner(home, profile.id, **snapshot, envelope.binding);
+        const auto latest = check_destination_owner(home, target, profile.id, **snapshot, envelope);
         if (!latest) {
             return latest.error();
         }

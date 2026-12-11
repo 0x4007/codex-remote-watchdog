@@ -152,6 +152,123 @@ void check_untouched(const fs::path& path, const std::optional<std::string>& bef
     CHECK(unchanged);
 }
 
+struct HandoverUsage {
+    std::size_t calls = 0;
+    bool matched_candidate = false;
+    bool preserved_destination_during_use = false;
+};
+
+class HandoverTransport final : public TransportPort {
+public:
+    HandoverTransport(HandoverUsage& usage, fs::path auth, const AccessFixture& previous,
+                      const AccessFixture& replacement)
+        : usage_(usage), auth_(std::move(auth)), previous_(previous), replacement_(replacement) {}
+
+    core::Result<core::HttpReply, core::RuntimeError> send(const core::NetworkRequest&) const override {
+        throw std::logic_error("unexpected transport operation in handover fixture");
+    }
+
+    core::Result<core::HttpReply, core::RuntimeError> usage_with_account(
+        std::string_view token, std::optional<std::string_view> account_id) const override {
+        ++usage_.calls;
+        usage_.matched_candidate = token == replacement_.token && token != previous_.token && account_id == account;
+        usage_.preserved_destination_during_use = read_auth(auth_) == previous_.native;
+        constexpr std::string_view body = R"({"plan_type":"plus","rate_limit":{}})";
+        return core::HttpReply{200, {body.begin(), body.end()}, {}, false};
+    }
+
+    void set_gateway_admin_token(std::optional<std::string>) override {}
+
+private:
+    HandoverUsage& usage_;
+    fs::path auth_;
+    const AccessFixture& previous_;
+    const AccessFixture& replacement_;
+};
+
+void confined_handover(std::string_view scenario) {
+    CAPTURE(scenario);
+    const bool allowed = scenario == "matching";
+    const TempDir fixture("m4handover");
+    const auto home = fixture.path / "h";
+    const auto state = core::state_root(home);
+    const auto target = fixture_target();
+    const auto target_owner = core::as_str(target);
+    const auto other_owner = target_owner == "mac" ? "vps" : "mac";
+    const auto primary = id("primary");
+    const auto auth = core::profile_path(home, primary);
+    const auto previous = make_access_fixture(account, user, now - 1000);
+    const auto replacement = make_access_fixture(account, scenario == "different-user" ? "other-user" : user, now);
+    const auto previous_sha = fixture_hash(previous.native);
+    const auto invocation = core::HelperInvocation::make_import(primary, previous_sha,
+                                                                 fixture_hash(account).substr(0, 16));
+    REQUIRE(invocation);
+    write(core::profile_config_home(home, primary) / "config.toml", "cli_auth_credentials_store = \"file\"\n");
+    write(auth, previous.native);
+    const auto before_write_time = fs::last_write_time(auth);
+    auto envelope = access_envelope(replacement.binding, "import", parse_fixture_json(replacement.leaf));
+    *envelope.get("ownerHost") = "pi";
+    if (scenario != "missing-handover") {
+        envelope.as_object()->emplace_back("handover", JsonObject{
+            {"previousOwnerHost", scenario == "different-owner" ? other_owner : target_owner},
+            {"previousOwnerProfile", "primary"},
+            {"previousSha256", scenario == "wrong-generation" ? std::string(64, 'e') : previous_sha},
+        });
+    }
+    const auto args = invocation->remote_args();
+    const auto grant = admit_helper_for_fixture(home, target, args);
+    REQUIRE(grant);
+    CHECK(grant->profile_auth_path(primary) == auth);
+    const auto release = fixture_release(fixture.path / "r", target);
+    fs::create_directories(release.root);
+    const auto input = core::serialize_json(envelope);
+    auto launch = prepare(*grant, WATCHDOG_HANDOVER_WORKER, release.root, WATCHDOG_MACOS_POLICY_ROOT, args,
+                          std::vector<std::uint8_t>(input.begin(), input.end()));
+    REQUIRE(launch);
+    launch->set_fixture_deadline(10s);
+    HandoverUsage usage;
+    auto fixture_supervisor = Supervisor::fixture_with_fixed_effects(
+        *grant, release, std::make_unique<HandoverTransport>(usage, auth, previous, replacement), {});
+    REQUIRE(fixture_supervisor);
+    auto& [supervisor, fixed] = *fixture_supervisor;
+    const auto outcome = run_confined(std::move(supervisor), std::move(*launch));
+    REQUIRE(outcome);
+    INFO(std::string(outcome->stderr_bytes.begin(), outcome->stderr_bytes.end()));
+    REQUIRE(outcome->code == 0);
+    CHECK_FALSE(outcome->timed_out);
+    CHECK_FALSE(outcome->stdout_truncated);
+    const std::string stdout_value(outcome->stdout_bytes.begin(), outcome->stdout_bytes.end());
+    CHECK(stdout_value.find("bootstrap=verified") != std::string::npos);
+    const auto helper = parse_fixture_record(stdout_value, "helperEnvelope=");
+    CHECK(field(helper, "ok") == allowed);
+    CHECK(usage.calls == static_cast<std::size_t>(allowed));
+    CHECK(fixed.calls().empty());
+    REQUIRE(fixed.assert_consumed());
+    const auto binding = state / "access-primary.json";
+    const auto pending_binding = state / "access-primary.pending.json";
+    CHECK(fixture_file_mode(auth) == 0600);
+    if (allowed) {
+        CHECK(usage.matched_candidate);
+        CHECK(usage.preserved_destination_during_use);
+        check_untouched(auth, replacement.leaf);
+        const auto persisted_text = read(binding);
+        CHECK(read(pending_binding) == persisted_text);
+        const auto persisted = parse_fixture_json(persisted_text);
+        CHECK(field(persisted, "ownerHost") == "pi");
+        CHECK(field(persisted, "ownerProfile") == "primary");
+        CHECK(field(persisted, "leafSha256") == fixture_hash(replacement.leaf));
+        CHECK(field(persisted, "accountIdHash") == field(envelope, "accountIdHash"));
+        CHECK(field(persisted, "userIdHash") == field(envelope, "userIdHash"));
+        CHECK(persisted.get("handover") == nullptr);
+    } else {
+        check_untouched(auth, previous.native);
+        CHECK(fs::last_write_time(auth) == before_write_time);
+        CHECK_FALSE(fs::exists(binding));
+        CHECK_FALSE(fs::exists(pending_binding));
+        CHECK_FALSE(fs::exists(state / "backups"));
+    }
+}
+
 void confined(const fs::path& worker, bool adopt, std::string_view removal) {
     CAPTURE(removal);
     const TempDir fixture("m4c");
@@ -344,6 +461,16 @@ TEST_CASE("m04_confined_primary_adoption_and_unrelated_denial") {
 
 TEST_CASE("m04_confined_missing_store_import_uses_candidate_identity") {
     confined(engine_worker(worker_name), false, "none");
+}
+
+TEST_CASE("m04_confined_managed_owner_handover_uses_candidate_identity") {
+    confined_handover("matching");
+}
+
+TEST_CASE("m04_confined_managed_owner_handover_refusals_preserve_the_store") {
+    for (const auto scenario : {"missing-handover", "different-owner", "wrong-generation", "different-user"}) {
+        confined_handover(scenario);
+    }
 }
 
 TEST_CASE("m04_confined_adoption_rpc_removal") {

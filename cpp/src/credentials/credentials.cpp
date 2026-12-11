@@ -18,11 +18,6 @@ using namespace std::string_view_literals;
 using core::Json;
 using core::JsonObject;
 
-constexpr std::array owner_names{
-    std::pair{AccessOwnerHost::vps, "vps"sv},
-    std::pair{AccessOwnerHost::mac, "mac"sv},
-    std::pair{AccessOwnerHost::pi, "pi"sv},
-};
 constexpr std::array operation_names{
     std::pair{AccessOperation::export_profile, "export"sv},
     std::pair{AccessOperation::import_profile, "import"sv},
@@ -33,7 +28,7 @@ constexpr auto binding_keys = std::to_array({
     "ownerHost"sv, "ownerProfile"sv, "sourceSha256"sv, "leafSha256"sv,
     "accountIdHash"sv, "userIdHash"sv,
 });
-constexpr auto envelope_keys = std::to_array({"sharing"sv, "op"sv, "auth"sv});
+constexpr auto envelope_keys = std::to_array({"sharing"sv, "op"sv, "auth"sv, "handover"sv});
 constexpr auto auth_keys = std::to_array({"auth_mode"sv, "OPENAI_API_KEY"sv, "tokens"sv, "last_refresh"sv});
 constexpr auto token_keys = std::to_array({"id_token"sv, "access_token"sv, "refresh_token"sv, "account_id"sv});
 
@@ -101,13 +96,14 @@ Json tokens_json(const ExternalTokens& tokens) {
 }
 
 std::optional<AccessBinding> decode_binding(const Json& value) {
-    const auto host = parse_enum(owner_names, detail::string_field(value, "ownerHost"));
+    const auto* owner = detail::string_field(value, "ownerHost");
+    const auto host = owner ? parse_owner_host(*owner) : std::nullopt;
     const auto* profile = detail::string_field(value, "ownerProfile");
     const auto* source = detail::string_field(value, "sourceSha256");
     const auto* leaf = detail::string_field(value, "leafSha256");
     const auto* account = detail::string_field(value, "accountIdHash");
     const auto* user = detail::string_field(value, "userIdHash");
-    if (!host || !profile || *profile != "primary" || !source || !leaf || !account || !user
+    if (!host || !profile || *profile != as_str(SharedProfile::primary) || !source || !leaf || !account || !user
         || has_duplicate_fields(value, binding_keys)) {
         return std::nullopt;
     }
@@ -130,7 +126,15 @@ std::optional<AccessEnvelope> decode_envelope(const Json& value) {
             return std::nullopt;
         }
     }
-    return AccessEnvelope{std::move(*binding), *sharing, *operation, std::move(auth)};
+    std::optional<OwnerHandover> handover;
+    if (const auto* raw = value.get("handover"); raw && !raw->is_null()) {
+        handover = decode_owner_handover(*raw);
+        if (!handover) {
+            return std::nullopt;
+        }
+    }
+    return AccessEnvelope{std::move(*binding), *sharing, *operation, std::move(auth),
+                          std::move(handover)};
 }
 
 std::array<std::uint8_t, 32> sha256(Bytes bytes) {
@@ -192,14 +196,6 @@ std::optional<ExternalAuth> detail::decode_external_auth(const Json& value) {
                         std::move(last_refresh), extra_fields(value, auth_keys)};
 }
 
-std::string_view as_str(AccessOwnerHost host) noexcept {
-    return enum_name(owner_names, host);
-}
-
-std::string_view as_str(SharedProfile profile) noexcept {
-    return profile == SharedProfile::primary ? "primary"sv : std::string_view{};
-}
-
 std::string_view as_str(AccessOperation operation) noexcept {
     return enum_name(operation_names, operation);
 }
@@ -213,7 +209,8 @@ std::string_view as_str(CredentialMode mode) noexcept {
 }
 
 std::optional<SharedProfile> shared_profile(const core::ProfileId& profile) noexcept {
-    return profile.value() == "primary" ? std::optional{SharedProfile::primary} : std::nullopt;
+    return profile.value() == as_str(SharedProfile::primary)
+        ? std::optional{SharedProfile::primary} : std::nullopt;
 }
 
 std::optional<AccessOperation> access_operation_for(core::Verb verb) noexcept {
@@ -242,6 +239,7 @@ bool AccessEnvelope::has_valid_shape(AccessOperation expected) const noexcept {
     const bool auth_required = expected == AccessOperation::import_profile
         || expected == AccessOperation::adopt;
     return sharing == ACCESS_SHARING && op == expected && binding.has_valid_shape()
+        && (!handover || (expected == AccessOperation::import_profile && handover->has_valid_shape()))
         && (!auth_required || (auth && auth->has_safe_shape()));
 }
 
@@ -275,6 +273,9 @@ Json to_json(const AccessEnvelope& envelope) {
     if (envelope.auth) {
         fields.emplace_back("auth", to_json(*envelope.auth));
     }
+    if (envelope.handover) {
+        fields.emplace_back("handover", to_json(*envelope.handover));
+    }
     return fields;
 }
 
@@ -291,7 +292,8 @@ std::string debug_string(const ExternalAuth& auth) {
 
 std::string debug_string(const AccessEnvelope& envelope) {
     return "AccessEnvelope { binding: <redacted>, op: " + std::string(as_str(envelope.op))
-        + ", auth: " + (envelope.auth ? "<redacted>" : "none") + " }";
+        + ", auth: " + (envelope.auth ? "<redacted>" : "none")
+        + ", handover: " + (envelope.handover ? "<redacted>" : "none") + " }";
 }
 
 std::string debug_string(const CredentialIdentity& identity) {
@@ -378,12 +380,6 @@ std::string account_hash(std::string_view account_id) {
 
 std::string user_hash(std::string_view user_id) {
     return sha256_hex(user_id).substr(0, 16);
-}
-
-bool is_lower_hex(std::string_view value, std::size_t length) noexcept {
-    return value.size() == length && std::ranges::all_of(value, [](char byte) {
-        return (byte >= '0' && byte <= '9') || (byte >= 'a' && byte <= 'f');
-    });
 }
 
 }  // namespace watchdog::credentials

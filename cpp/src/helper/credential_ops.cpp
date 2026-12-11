@@ -56,8 +56,9 @@ core::HelperEnvelope credential_operation(const HelperScope& scope, const core::
             const auto& id = *invocation.profile();
             const auto* record = scope.profile(id);
             const auto import = [&](const auto& destination) {
-                return credentials::import_shared_access(scope.home, destination, invocation.expected_sha256(),
-                    *invocation.account_hash(), *parsed, runtime, clock.wall_ms());
+                return credentials::import_shared_access(scope.home, scope.target, destination,
+                    invocation.expected_sha256(), *invocation.account_hash(), *parsed, runtime,
+                    clock.wall_ms());
             };
             // Discovery omits a genuinely missing store. The ID overload also
             // checks retirement and directory admission for first import.

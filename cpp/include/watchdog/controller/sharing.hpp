@@ -2,6 +2,9 @@
 
 #include "watchdog/controller/model.hpp"
 
+#include <span>
+#include <utility>
+
 namespace watchdog::controller {
 
 inline constexpr std::string_view ACCESS_SHARING = "access-only-v1";
@@ -15,12 +18,14 @@ struct ShareFailure {
 
 struct ShareReport {
     std::vector<ShareFailure> failures;
+    std::vector<std::pair<core::ExecutionTarget, core::ProfileId>> repaired;
     std::uint32_t applied = 0;
     std::uint32_t pool_failures = 0;
 };
 
 [[nodiscard]] ShareReport maintain_shared_access(state::WatchdogState& state,
                                                  Observations& observations,
+                                                 std::span<const CredentialFailure> refresh_failures,
                                                  core::RuntimePort& runtime,
                                                  const core::Clock& clock, CycleLog& log);
 

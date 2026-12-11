@@ -23,16 +23,29 @@ using state::AccessOwnerHost;
 using namespace std::chrono_literals;
 
 constexpr auto ssh_deadline = std::chrono::milliseconds{core::SSH_DEADLINE_MS};
-constexpr auto donors = std::array{ExecutionTarget::remote(HostId::vps), ExecutionTarget::local_pi(),
-                                   ExecutionTarget::remote(HostId::mac)};
+constexpr auto vps = ExecutionTarget::remote(HostId::vps);
+constexpr auto mac = ExecutionTarget::remote(HostId::mac);
+constexpr auto pi = ExecutionTarget::local_pi();
+constexpr auto donors = std::array{vps, pi, mac};
+constexpr auto destinations = std::array{vps, mac, pi};
+constexpr auto fresh_window_ms = 24 * 60 * 60'000;
 
 std::string profile_key(ExecutionTarget target, const ProfileId& profile) {
     return std::string{core::as_str(target)} + ':' + profile.value();
 }
 
 AccessOwnerHost owner_host(ExecutionTarget target) {
-    return target == ExecutionTarget::local_pi() ? AccessOwnerHost::pi :
+    return target == pi ? AccessOwnerHost::pi :
         target.remote_host() == HostId::vps ? AccessOwnerHost::vps : AccessOwnerHost::mac;
+}
+
+std::optional<ExecutionTarget> owner_target(AccessOwnerHost owner) {
+    switch (owner) {
+        case AccessOwnerHost::vps: return vps;
+        case AccessOwnerHost::mac: return mac;
+        case AccessOwnerHost::pi: return pi;
+    }
+    return std::nullopt;
 }
 
 void remember_owners(state::WatchdogState& state, const Observations& observations) {
@@ -49,23 +62,109 @@ void remember_owners(state::WatchdogState& state, const Observations& observatio
     }
 }
 
-bool owner_claimed(const state::WatchdogState& state, ExecutionTarget target,
-                   const ProfileId& profile) {
-    return state.access_owners && std::ranges::any_of(*state.access_owners, [&](const auto& entry) {
-        return entry.second.owner_host == owner_host(target) && entry.second.owner_profile == profile;
+std::optional<AccessBinding> native_binding(ExecutionTarget target, const ProfileSummary& summary) {
+    if (!summary.sha256 || !summary.account_id_hash || !summary.user_id_hash) {
+        return std::nullopt;
+    }
+    return AccessBinding{
+        owner_host(target), summary.profile, *summary.sha256,
+        summary.leaf_sha256.value_or(*summary.sha256), *summary.account_id_hash,
+        *summary.user_id_hash, {},
+    };
+}
+
+std::optional<AccessBinding> established_owner(const state::WatchdogState& state,
+                                               const std::string& key,
+                                               const ProfileSummary& destination) {
+    if (destination.access_owner) {
+        return destination.access_owner;
+    }
+    if (!state.access_owners) {
+        return std::nullopt;
+    }
+    const auto binding = state.access_owners->find(key);
+    return binding != state.access_owners->end() ? std::optional{binding->second} : std::nullopt;
+}
+
+bool refresh_failed(std::span<const CredentialFailure> refresh_failures,
+                    ExecutionTarget target, const ProfileId& profile) {
+    return std::ranges::any_of(refresh_failures, [&](const auto& failure) {
+        return failure.target == target && failure.profile == profile;
     });
 }
 
-const AccessBinding* established_owner(const state::WatchdogState& state, std::string_view key,
-                                       const ProfileSummary& destination) {
-    if (destination.access_owner) {
-        return &*destination.access_owner;
+bool refresh_attempt_did_not_advance(const state::WatchdogState& state, ExecutionTarget target,
+                                     const ProfileSummary& summary, std::int64_t now) {
+    const auto attempted = state.refresh_attempts.find(profile_key(target, summary.profile));
+    if (attempted == state.refresh_attempts.end()) {
+        return false;
     }
+    const auto last = summary.last_refresh_ms;
+    return !last || (elapsed_ms(now, *last) >= 2 * core::REFRESH_ATTEMPT_INTERVAL_MS &&
+                     elapsed_ms(attempted->second, *last) > 60'000);
+}
+
+bool owner_needs_rebinding(const state::WatchdogState& state, const Observations& observations,
+                           std::span<const CredentialFailure> refresh_failures,
+                           ExecutionTarget owner, const ProfileId& profile, std::int64_t now) {
+    if (refresh_failed(refresh_failures, owner, profile)) {
+        return true;
+    }
+    const auto found = observations.find(owner);
+    if (found == observations.end()) {
+        return false;
+    }
+    const auto* summary = found->second.profile(profile);
+    const auto* verdict = found->second.validation(profile);
+    return !summary || !summary->exists ||
+           refresh_attempt_did_not_advance(state, owner, *summary, now) ||
+           summary->auth_mode != ProfileAuthMode::chatgpt || !summary->has_refresh_token ||
+           (summary->access_expires_ms && *summary->access_expires_ms <= now) ||
+           (verdict && verdict->classification == ValidationClass::invalid);
+}
+
+std::optional<std::pair<ExecutionTarget, ProfileId>> owner_key(std::string_view key) {
+    const auto separator = key.find(':');
+    if (separator == std::string_view::npos) {
+        return std::nullopt;
+    }
+    const auto host = key.substr(0, separator);
+    const auto profile = ProfileId::parse(key.substr(separator + 1));
+    if (!profile) {
+        return std::nullopt;
+    }
+    if (host == core::as_str(pi)) {
+        return std::pair{pi, *profile};
+    }
+    if (const auto remote = core::parse_host_id(host)) {
+        return std::pair{ExecutionTarget::remote(*remote), *profile};
+    }
+    return std::nullopt;
+}
+
+void rebind_owners(state::WatchdogState& state, const Observations& observations,
+                   const AccessBinding& previous, const AccessBinding& next) {
     if (!state.access_owners) {
-        return nullptr;
+        return;
     }
-    const auto binding = state.access_owners->find(std::string{key});
-    return binding != state.access_owners->end() ? &binding->second : nullptr;
+    for (auto& [key, owner] : *state.access_owners) {
+        if (owner.owner_host != previous.owner_host || owner.owner_profile != previous.owner_profile ||
+            owner.account_id_hash != previous.account_id_hash || owner.user_id_hash != previous.user_id_hash) {
+            continue;
+        }
+        const auto consumer = owner_key(key);
+        if (!consumer) {
+            continue;
+        }
+        const auto observation = observations.find(consumer->first);
+        if (observation == observations.end()) {
+            continue;
+        }
+        const auto* profile = observation->second.profile(consumer->second);
+        if (profile && profile->auth_mode == ProfileAuthMode::chatgpt_auth_tokens) {
+            owner = next;
+        }
+    }
 }
 
 struct ShareApplied {
@@ -76,14 +175,15 @@ struct ShareApplied {
 std::optional<ShareApplied> apply_share(core::RuntimePort& runtime, ExecutionTarget destination,
                                         const ProfileId& profile, const AccessBinding& binding,
                                         const ExternalAuth& auth,
-                                        const std::optional<std::string>& current_sha256) {
-    if (current_sha256 != binding.leaf_sha256) {
+                                        const std::optional<std::string>& current_sha256,
+                                        const OwnerHandover* handover) {
+    if (handover || current_sha256 != binding.leaf_sha256) {
         const auto imported = invoke(runtime, destination,
                                      HelperInvocation::make_import(profile, current_sha256,
                                                                    binding.account_id_hash),
                                      ssh_deadline,
                                      access_request_bytes(binding, AccessOperation::import_access,
-                                                          &auth));
+                                                          &auth, handover));
         if (!imported || !response_ok_true(*imported, Verb::import_profile)) {
             return std::nullopt;
         }
@@ -199,7 +299,8 @@ std::optional<SharingCandidate> select_share_owner(const state::WatchdogState& s
                                                    ExecutionTarget destination,
                                                    const ProfileSummary& consumer,
                                                    const AccessBinding* established,
-                                                   std::int64_t now) {
+                                                   std::int64_t now,
+                                                   std::span<const CredentialFailure> refresh_failures) {
     const auto pinned = state.pins.find(consumer.profile.value());
     const auto* account = pinned != state.pins.end() ? &pinned->second :
         established ? &established->account_id_hash :
@@ -208,9 +309,13 @@ std::optional<SharingCandidate> select_share_owner(const state::WatchdogState& s
         return std::nullopt;
     }
 
+    const auto owner = established ? owner_target(established->owner_host) : std::nullopt;
+    const bool allow_rebind = owner &&
+        owner_needs_rebinding(state, observations, refresh_failures, *owner, consumer.profile, now);
     std::optional<SharingCandidate> selected;
+    bool preferred_owner = false;
     for (const auto target : donors) {
-        if (target == destination || (established && owner_host(target) != established->owner_host)) {
+        if (target == destination) {
             continue;
         }
         const auto found = observations.find(target);
@@ -221,6 +326,8 @@ std::optional<SharingCandidate> select_share_owner(const state::WatchdogState& s
         const auto* summary = observation.profile(consumer.profile);
         const auto* verdict = observation.validation(consumer.profile);
         if (!summary || !verdict || verdict->classification != ValidationClass::valid ||
+            refresh_failed(refresh_failures, target, consumer.profile) ||
+            refresh_attempt_did_not_advance(state, target, *summary, now) ||
             summary->auth_mode != ProfileAuthMode::chatgpt || !summary->has_refresh_token ||
             !summary->sha256 || !summary->leaf_sha256 || !summary->user_id_hash ||
             summary->account_id_hash != *account || !summary->access_expires_ms ||
@@ -231,43 +338,55 @@ std::optional<SharingCandidate> select_share_owner(const state::WatchdogState& s
                                 consumer.user_id_hash != summary->user_id_hash)) {
             continue;
         }
-        if (established && (established->owner_profile != consumer.profile ||
-                            summary->user_id_hash != established->user_id_hash ||
-                            summary->account_id_hash != established->account_id_hash)) {
+        const bool is_established = established && owner_host(target) == established->owner_host;
+        if (established && !allow_rebind &&
+            (!is_established || established->owner_profile != consumer.profile ||
+             summary->user_id_hash != established->user_id_hash ||
+             summary->account_id_hash != established->account_id_hash)) {
             continue;
         }
-        // An established binding restricts the eligible target to that owner.
-        // For an unbound consumer, ties retain the fixed donor order.
-        if (!selected || summary->last_refresh_ms.value_or(0) >
-                             selected->profile.last_refresh_ms.value_or(0)) {
+        const bool prefer = is_established && summary->last_refresh_ms &&
+                            elapsed_ms(now, *summary->last_refresh_ms) <= fresh_window_ms;
+        if (!selected || (prefer && !preferred_owner) ||
+            (prefer == preferred_owner && summary->last_refresh_ms.value_or(0) >
+                                          selected->profile.last_refresh_ms.value_or(0))) {
             selected = SharingCandidate{target, *summary};
+            preferred_owner = prefer;
         }
     }
     return selected;
 }
 
 ShareReport maintain_shared_access(state::WatchdogState& state, Observations& observations,
+                                   std::span<const CredentialFailure> refresh_failures,
                                    core::RuntimePort& runtime, const core::Clock& clock,
                                    CycleLog& log) {
     ShareReport report;
     remember_owners(state, observations);
     const auto now = clock.wall_ms();
     const auto primary = ProfileId::parse("primary").value();
-    for (const auto host : core::HOST_ORDER) {
-        const auto target = ExecutionTarget::remote(host);
+    for (const auto target : destinations) {
         const auto found = observations.find(target);
-        if (found == observations.end() || found->second.access_sharing != ACCESS_SHARING ||
-            owner_claimed(state, target, primary)) {
+        if (found == observations.end() || found->second.access_sharing != ACCESS_SHARING) {
             continue;
         }
         auto& destination = found->second;
         const auto* profile = destination.profile(primary);
-        if (!profile || (profile->exists && profile->auth_mode != ProfileAuthMode::chatgpt_auth_tokens)) {
+        if (!profile) {
             continue;
         }
         const auto key = profile_key(target, primary);
-        const auto* established = established_owner(state, key, *profile);
-        const auto selected = select_share_owner(state, observations, target, *profile, established, now);
+        // The native authentication store owns its refresh chain even if older
+        // external-consumer metadata still names an owner for this destination.
+        const bool native = profile->exists && profile->auth_mode == ProfileAuthMode::chatgpt;
+        const auto established = native ? native_binding(target, *profile) :
+                                         established_owner(state, key, *profile);
+        if (native && state.access_owners) {
+            state.access_owners->erase(key);
+        }
+        const auto selected = select_share_owner(state, observations, target, *profile,
+                                                 established ? &*established : nullptr, now,
+                                                 refresh_failures);
         if (!selected) {
             continue;
         }
@@ -275,10 +394,14 @@ ShareReport maintain_shared_access(state::WatchdogState& state, Observations& ob
         const AccessBinding binding{owner_host(selected->target), primary, *summary.sha256,
                                     *summary.leaf_sha256, *summary.account_id_hash,
                                     *summary.user_id_hash, {}};
+        std::optional<OwnerHandover> handover;
+        if (established && established->owner_host != binding.owner_host && profile->sha256) {
+            handover = make_owner_handover(*established, *profile->sha256);
+        }
         const auto auth = export_owner(runtime, selected->target, primary, binding);
-        auto applied = auth ? apply_share(runtime, target, primary, binding, *auth, profile->sha256) :
-            std::nullopt;
-        auto event = CycleEvent{"shared-access"}.with_host(core::as_str(host))
+        auto applied = auth ? apply_share(runtime, target, primary, binding, *auth, profile->sha256,
+                                          handover ? &*handover : nullptr) : std::nullopt;
+        auto event = CycleEvent{"shared-access"}.with_host(core::as_str(target))
                                                 .field("profile", primary.value());
         if (!applied) {
             log.push(event.with_result("deferred"));
@@ -292,7 +415,13 @@ ShareReport maintain_shared_access(state::WatchdogState& state, Observations& ob
         }
 
         increment(report.applied);
+        if (handover) {
+            report.repaired.emplace_back(target, primary);
+        }
         update_destination(destination, std::move(*applied));
+        if (established) {
+            rebind_owners(state, observations, *established, binding);
+        }
         if (!state.access_owners) {
             state.access_owners.emplace();
         }

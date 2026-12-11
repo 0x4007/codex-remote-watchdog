@@ -2,6 +2,7 @@
 
 #include "home_detail.hpp"
 #include "wire_detail.hpp"
+#include "watchdog/credentials/owner_handover.hpp"
 #include "watchdog/platform/digest.hpp"
 
 #include <toml++/toml.hpp>
@@ -225,6 +226,7 @@ struct AccessBinding {
     std::string leaf;
     std::string account;
     std::string user;
+    std::optional<credentials::OwnerHandover> handover;
 };
 
 std::optional<AccessBinding> access_binding(const Json& envelope, std::string_view expected_op) {
@@ -242,7 +244,14 @@ std::optional<AccessBinding> access_binding(const Json& envelope, std::string_vi
         || !account || !is_lower_hex(*account, 16) || !user || !is_lower_hex(*user, 16)) {
         return std::nullopt;
     }
-    return AccessBinding{*host, *profile, *leaf, *account, *user};
+    std::optional<credentials::OwnerHandover> handover;
+    if (const auto* value = envelope.get("handover"); value && !value->is_null()) {
+        handover = credentials::decode_owner_handover(*value);
+        if (expected_op != "import" || !handover || !handover->has_valid_shape()) {
+            return std::nullopt;
+        }
+    }
+    return AccessBinding{*host, *profile, *leaf, *account, *user, std::move(handover)};
 }
 
 std::optional<std::string> safe_auth_bytes(const Json& value) {
@@ -425,7 +434,7 @@ Result<std::pair<std::string, std::string>, RuntimeError> usage_candidate_from_i
         }
         const auto credential = core::parse_json(**current);
         const auto identity = credential ? access_identity(*credential) : std::nullopt;
-        if (!identity || !identity->external) {
+        if (!identity) {
             return RuntimeError::denied;
         }
         const auto account = digest(identity->account);
@@ -434,8 +443,15 @@ Result<std::pair<std::string, std::string>, RuntimeError> usage_candidate_from_i
             || !user || user->substr(0, 16) != binding->user) {
             return RuntimeError::denied;
         }
-        const auto owner = current_binding(grant.home(), **current, *identity);
-        if (!owner || owner->owner_host != binding->owner_host || owner->owner_profile != binding->owner_profile) {
+        if (identity->external) {
+            const auto owner = current_binding(grant.home(), **current, *identity);
+            if (!owner || owner->owner_host != binding->owner_host || owner->owner_profile != binding->owner_profile) {
+                return RuntimeError::denied;
+            }
+        } else if (const auto& handover = binding->handover;
+                   !handover || as_str(handover->previous_owner_host) != core::as_str(grant.target())
+                   || as_str(handover->previous_owner_profile) != binding->owner_profile
+                   || handover->previous_sha256 != *sha || binding->owner_host == as_str(handover->previous_owner_host)) {
             return RuntimeError::denied;
         }
     }

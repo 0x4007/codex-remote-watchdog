@@ -1,6 +1,8 @@
+#include "../platform/credential_fixture.hpp"
 #include "../platform/socket_fixture.hpp"
 #include "../../src/broker/home_detail.hpp"
 #include "watchdog/io/process.hpp"
+#include "watchdog/platform/home.hpp"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -21,6 +23,112 @@ namespace hd = home_detail;
 void expect_denied(const auto& result) {
     REQUIRE_FALSE(result);
     CHECK(result.error() == RuntimeError::denied);
+}
+
+TEST_CASE("usage candidate requires a matching native owner handover and destination identity") {
+    constexpr std::int64_t now = 1'900'000'000'000;
+    const auto previous = make_access_fixture("fixture-account", "fixture-user", now - 1000);
+    const auto replacement = make_access_fixture("fixture-account", "fixture-user", now);
+    const auto sha = fixture_hash(previous.native);
+    const auto profile = id("primary");
+    const TempDir fixture("wd-owner-candidate");
+    const auto home = fixture.path / "home";
+    const auto root = core::profile_config_home(home, profile);
+    const auto auth = core::profile_path(home, profile);
+    write(root / "config.toml", "cli_auth_credentials_store = \"file\"\n");
+    write(auth, previous.native);
+    const auto mtime = fs::last_write_time(auth);
+
+    for (const auto target : {core::ExecutionTarget::local_pi(),
+                              core::ExecutionTarget::remote(core::HostId::vps),
+                              core::ExecutionTarget::remote(core::HostId::mac)}) {
+        const auto previous_host = core::as_str(target);
+        CAPTURE(previous_host);
+        const auto incoming_host = previous_host == "pi" ? "vps" : "pi";
+        const auto other_host = previous_host == "mac" ? "vps" : "mac";
+        const core::Json witness = core::JsonObject{{"previousOwnerHost", previous_host},
+            {"previousOwnerProfile", "primary"}, {"previousSha256", sha}};
+        const auto make_candidate = [&](const AccessFixture& access) {
+            auto value = access_envelope(access.binding, "import", *core::parse_json(access.leaf));
+            core::set(*value.as_object(), "ownerHost", incoming_host);
+            return value;
+        };
+        const auto run = [&](const core::Json& candidate, const std::string& expected) {
+            const auto invocation = core::HelperInvocation::make_import(
+                profile, expected, *candidate.get("accountIdHash")->as_string());
+            REQUIRE(invocation);
+            const auto grant = grant_for_fixture(home, target, PlatformRole::helper, *invocation, {root}, {});
+            return usage_candidate_from_import(grant, profile, candidate);
+        };
+
+        auto candidate = make_candidate(replacement);
+        expect_denied(run(candidate, sha));
+        core::set(*candidate.as_object(), "handover", witness);
+        const auto allowed = run(candidate, sha);
+        REQUIRE(allowed);
+        CHECK(allowed->first == replacement.token);
+        CHECK(allowed->first != previous.token);
+        CHECK(allowed->second == "fixture-account");
+        expect_denied(run(candidate, std::string(64, 'e')));
+
+        const std::pair<std::string_view, core::Json> invalid_fields[] = {
+            {"previousOwnerHost", other_host},
+            {"previousOwnerProfile", "pavlovcik"},
+            {"previousSha256", std::string(64, 'e')},
+            {"previousSha256", std::string(64, 'E')},
+        };
+        for (const auto& [key, value] : invalid_fields) {
+            CAPTURE(key);
+            auto invalid = candidate;
+            *invalid.get("handover")->get(key) = value;
+            expect_denied(run(invalid, sha));
+        }
+        auto same_owner = candidate;
+        *same_owner.get("ownerHost") = previous_host;
+        expect_denied(run(same_owner, sha));
+
+        for (const auto& forged : {make_access_fixture("other-account", "fixture-user", now),
+                                   make_access_fixture("fixture-account", "other-user", now)}) {
+            auto invalid = make_candidate(forged);
+            core::set(*invalid.as_object(), "handover", witness);
+            expect_denied(run(invalid, sha));
+        }
+    }
+    CHECK(read(auth) == previous.native);
+    CHECK(fs::last_write_time(auth) == mtime);
+    CHECK_FALSE(fs::exists(core::state_root(home)));
+}
+
+TEST_CASE("usage candidate retains the existing owner check for an external destination") {
+    constexpr std::int64_t now = 1'900'000'000'000;
+    const auto previous = make_access_fixture("fixture-account", "fixture-user", now - 1000);
+    const auto replacement = make_access_fixture("fixture-account", "fixture-user", now);
+    const auto profile = id("primary");
+    const auto target = core::ExecutionTarget::remote(core::HostId::vps);
+    const TempDir fixture("wd-external-candidate");
+    const auto home = fixture.path / "home";
+    const auto root = core::profile_config_home(home, profile);
+    const auto auth = core::profile_path(home, profile);
+    const auto binding_file = core::state_root(home) / "access-primary.json";
+    const auto saved_binding = core::serialize_json(access_envelope(previous.binding, "export"));
+    write(root / "config.toml", "cli_auth_credentials_store = \"file\"\n");
+    write(auth, previous.leaf);
+    write(binding_file, saved_binding);
+
+    auto candidate = access_envelope(replacement.binding, "import", *core::parse_json(replacement.leaf));
+    const auto previous_sha = fixture_hash(previous.leaf);
+    const auto invocation = core::HelperInvocation::make_import(
+        profile, previous_sha, *candidate.get("accountIdHash")->as_string());
+    REQUIRE(invocation);
+    const auto grant = grant_for_fixture(home, target, PlatformRole::helper, *invocation, {root}, {});
+    REQUIRE(usage_candidate_from_import(grant, profile, candidate));
+
+    *candidate.get("ownerHost") = "pi";
+    candidate.as_object()->emplace_back("handover", core::JsonObject{{"previousOwnerHost", "vps"},
+        {"previousOwnerProfile", "primary"}, {"previousSha256", previous_sha}});
+    expect_denied(usage_candidate_from_import(grant, profile, candidate));
+    CHECK(read(auth) == previous.leaf);
+    CHECK(read(binding_file) == saved_binding);
 }
 
 struct stat info(const fs::path& path) {

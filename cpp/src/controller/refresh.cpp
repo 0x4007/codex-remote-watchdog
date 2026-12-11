@@ -158,7 +158,8 @@ core::Result<std::vector<CredentialFailure>, ControllerError> attempt_proactive_
     auto failure_detail = facts.detail;
     if (run && response_ok(*run, Verb::refresh_profile) &&
         (facts.result == "rotated" || facts.result == "fresh")) {
-        if (!pick->expired_access || update_refreshed_observation(runtime, observation, *pick)) {
+        const bool advanced = update_refreshed_observation(runtime, observation, *pick);
+        if (advanced || !pick->expired_access) {
             return std::vector<CredentialFailure>{};
         }
         failure_detail = "refreshed local generation or access validity was not proven";
