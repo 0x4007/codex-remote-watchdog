@@ -6,7 +6,7 @@ Base `b9a85ad5051588d12368c60b26e716704e1fc02e` on `cpp-port`. After a restart, 
 
 - [x] Inventory the modules, public interfaces and Rust test cases.
 - [x] Port the bounded wire protocol, directional framing and descriptor transfer.
-- [ ] Port role and verb grants, bootstrap authorization and fixed effects.
+- [x] Port role and verb grants and fixed effects. The supervisor owns nonce authentication in the next step.
 - [ ] Port the supervisor, worker runtime and host-local socket resolution.
 - [ ] Port the worker launch, Linux filter and namespaces, and macOS policies.
 - [ ] Port release manifests, ABI parsing, hash verification and release selection.
@@ -219,3 +219,5 @@ Each row names the Rust case and its planned C++ suite. Fixture subprocess entri
 ## Verification
 
 The first Linux ARM64 Debug checkpoint passed 19/19 CTests with GCC 16. The broker suite checks the 320 KiB request and 8,454,144-byte reply frame limits, independent stream truncation flags, malformed tags, partial sends and descriptor ownership. The 2 MiB capacity fixture encodes to 8,388,751 bytes. Rust serde also supplied the expected access-envelope field order and number spelling.
+
+The grant and fixed-effect checkpoint passed 20/20 Debug CTests. Tests executed a fabricated updater and selected gateway runtime, checked the written argv and release path, and refused a changed runtime digest. A build-only negative control added the bound-socket read to Cycle after checking the mutation anchor occurred exactly once. The narrow Cycle test then failed.
