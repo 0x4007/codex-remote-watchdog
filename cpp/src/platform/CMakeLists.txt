@@ -14,6 +14,11 @@ set(platform_sources
   ../broker/fixed_gateway.cpp
   ../broker/fixed_socket.cpp
   ../broker/fixture_fixed.cpp
+  ../release/abi.cpp
+  ../release/elf.cpp
+  ../release/macho.cpp
+  ../release/manifest.cpp
+  ../release/release.cpp
   ../release/digest.cpp
   ../broker/wire.cpp
   ../ipc/ipc.cpp)
@@ -81,6 +86,13 @@ if(WATCHDOG_BUILD_TESTS)
     "${platform_tests}/main.cpp"
     "${platform_tests}/platform_grants_test.cpp")
   target_link_libraries(watchdog_platform_tests PRIVATE ${platform_test_library} watchdog_doctest)
+  add_executable(watchdog_release_tests
+    "${platform_tests}/main.cpp"
+    "${platform_tests}/release_test.cpp"
+    "${platform_tests}/release_abi_test.cpp")
+  target_link_libraries(watchdog_release_tests PRIVATE ${platform_test_library} watchdog_doctest)
+  target_compile_definitions(watchdog_release_tests PRIVATE WATCHDOG_RELEASE_FIXTURES="${platform_tests}/release_fixtures")
+  add_test(NAME platform.release COMMAND watchdog_release_tests)
   add_test(NAME platform.contracts COMMAND watchdog_platform_tests)
   add_test(NAME broker.contracts COMMAND watchdog_broker_tests)
   set_tests_properties(broker.contracts PROPERTIES TIMEOUT 90)

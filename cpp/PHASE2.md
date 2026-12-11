@@ -9,7 +9,7 @@ Base `b9a85ad5051588d12368c60b26e716704e1fc02e` on `cpp-port`. After a restart, 
 - [x] Port role and verb grants and fixed effects. The supervisor owns nonce authentication in the next step.
 - [x] Port the supervisor, worker runtime and host-local socket resolution.
 - [x] Port the worker launch, Linux filter and namespaces, and macOS policies.
-- [ ] Port release manifests, ABI parsing, hash verification and release selection.
+- [x] Port release manifests, ABI parsing, hash verification and release selection.
 - [ ] Port HTTP transport with fixed endpoints, one deadline and per-request bounds.
 - [ ] Port execution-scope resource accounting.
 - [ ] Run the Rust oracle, Debug and Release CTest, sanitizer checks and path audit.
@@ -225,3 +225,5 @@ The grant and fixed-effect checkpoint passed 20/20 Debug CTests. Tests executed 
 The supervisor checkpoint passed 20/20 Debug CTests. A real Unix peer completed the WebSocket initialize exchange through an authenticated broker descriptor. A changed PID, writable external socket directory, wrong profile and missing grant exercised the distinct refusal paths. The fixed-effects tests read the arguments and environment back from a fabricated Codex executable.
 
 The launch checkpoint passed 21/21 Debug CTests. The opt-in Linux namespace test passed all 48 assertions under rootless bubblewrap. The worker installed classic seccomp BPF with the same syscall rules as the Rust seccompiler backend. The kernel rejected new sockets, exec and namespace clone flags, permitted ordinary fork, and returned ENOSYS for clone3. A build-only negative control removed the socket rule and failed the targeted errno test. The macOS implementation selects the original immutable policy files from the verified release.
+
+The release checkpoint passed 22/22 Debug CTests, including 19 verifier cases. The schema-2 golden manifest came from the Rust fixture. Selector alias, changed policy, modified ELF or Mach-O evidence and changed binary bytes are refused. The real historical artifact tests retain their original file-presence gates. Synthetic ARM64 ELF and Mach-O fixtures exercise those ABI rules on both systems.
