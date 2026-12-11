@@ -8,7 +8,7 @@ Base `b9a85ad5051588d12368c60b26e716704e1fc02e` on `cpp-port`. After a restart, 
 - [x] Port the bounded wire protocol, directional framing and descriptor transfer.
 - [x] Port role and verb grants and fixed effects. The supervisor owns nonce authentication in the next step.
 - [x] Port the supervisor, worker runtime and host-local socket resolution.
-- [ ] Port the worker launch, Linux filter and namespaces, and macOS policies.
+- [x] Port the worker launch, Linux filter and namespaces, and macOS policies.
 - [ ] Port release manifests, ABI parsing, hash verification and release selection.
 - [ ] Port HTTP transport with fixed endpoints, one deadline and per-request bounds.
 - [ ] Port execution-scope resource accounting.
@@ -223,3 +223,5 @@ The first Linux ARM64 Debug checkpoint passed 19/19 CTests with GCC 16. The brok
 The grant and fixed-effect checkpoint passed 20/20 Debug CTests. Tests executed a fabricated updater and selected gateway runtime, checked the written argv and release path, and refused a changed runtime digest. A build-only negative control added the bound-socket read to Cycle after checking the mutation anchor occurred exactly once. The narrow Cycle test then failed.
 
 The supervisor checkpoint passed 20/20 Debug CTests. A real Unix peer completed the WebSocket initialize exchange through an authenticated broker descriptor. A changed PID, writable external socket directory, wrong profile and missing grant exercised the distinct refusal paths. The fixed-effects tests read the arguments and environment back from a fabricated Codex executable.
+
+The launch checkpoint passed 21/21 Debug CTests. The opt-in Linux namespace test passed all 48 assertions under rootless bubblewrap. The worker installed classic seccomp BPF with the same syscall rules as the Rust seccompiler backend. The kernel rejected new sockets, exec and namespace clone flags, permitted ordinary fork, and returned ENOSYS for clone3. A build-only negative control removed the socket rule and failed the targeted errno test. The macOS implementation selects the original immutable policy files from the verified release.

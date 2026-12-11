@@ -2,6 +2,9 @@
 # executable and parent-project links continue to name the same library.
 set(platform_sources
   platform.cpp
+  launch.cpp
+  linux.cpp
+  macos.cpp
   ../broker/broker.cpp
   ../broker/client.cpp
   ../broker/dispatch_detail.cpp
@@ -55,6 +58,25 @@ if(WATCHDOG_BUILD_TESTS)
     "${broker_tests}/ipc_test.cpp"
     "${broker_tests}/wire_test.cpp")
   target_link_libraries(watchdog_broker_tests PRIVATE ${platform_test_library} watchdog_doctest OpenSSL::Crypto)
+  add_executable(watchdog_platform_fixture_worker "${platform_tests}/fixture_worker.cpp")
+  add_executable(watchdog_platform_fixture_helper "${platform_tests}/fixture_helper.cpp")
+  target_link_libraries(watchdog_platform_fixture_worker PRIVATE ${platform_test_library})
+  target_link_libraries(watchdog_platform_fixture_helper PRIVATE ${platform_test_library})
+  add_executable(watchdog_confinement_tests
+    "${platform_tests}/main.cpp"
+    "${platform_tests}/confinement_test.cpp"
+    "${platform_tests}/launch_test.cpp")
+  target_link_libraries(watchdog_confinement_tests PRIVATE ${platform_test_library} watchdog_doctest)
+  set(platform_policies "${PROJECT_SOURCE_DIR}/../native/policies/macos")
+  target_compile_definitions(watchdog_confinement_tests PRIVATE
+    WATCHDOG_PLATFORM_CANARY="$<TARGET_FILE:watchdog_platform_fixture_worker>"
+    WATCHDOG_PLATFORM_HELPER="$<TARGET_FILE:watchdog_platform_fixture_helper>"
+    WATCHDOG_MACOS_POLICY_ROOT="${platform_policies}"
+    WATCHDOG_CPP_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+  add_dependencies(watchdog_confinement_tests watchdog_platform_fixture_worker watchdog_platform_fixture_helper)
+  add_test(NAME platform.confinement COMMAND watchdog_confinement_tests)
+  set_tests_properties(platform.confinement PROPERTIES TIMEOUT 90)
+
   add_executable(watchdog_platform_tests
     "${platform_tests}/main.cpp"
     "${platform_tests}/platform_grants_test.cpp")
