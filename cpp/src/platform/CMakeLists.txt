@@ -1,6 +1,23 @@
 # Phase 0 reserves watchdog_platform. Populate that target in place so existing
 # executable and parent-project links continue to name the same library.
 find_package(OpenSSL REQUIRED COMPONENTS SSL Crypto)
+set(platform_tls OpenSSL::SSL)
+if(APPLE)
+  # A confined executable may load system dylibs and its verified release.
+  # Prefer the archives installed alongside Homebrew's TLS libraries so the
+  # worker can start under the original immutable Seatbelt profile.
+  get_filename_component(ssl_dir "${OPENSSL_SSL_LIBRARY}" DIRECTORY)
+  get_filename_component(crypto_dir "${OPENSSL_CRYPTO_LIBRARY}" DIRECTORY)
+  if(EXISTS "${ssl_dir}/libssl.a" AND EXISTS "${crypto_dir}/libcrypto.a")
+    add_library(watchdog_platform_tls INTERFACE)
+    target_link_libraries(watchdog_platform_tls INTERFACE OpenSSL::SSL)
+    # Put archives ahead of watchdog_io's transitive OpenSSL dylib. Darwin's
+    # linker resolves archive members lazily and drops the unused dylibs.
+    target_link_options(watchdog_platform_tls INTERFACE
+      "${ssl_dir}/libssl.a" "${crypto_dir}/libcrypto.a" "LINKER:-dead_strip_dylibs")
+    set(platform_tls watchdog_platform_tls)
+  endif()
+endif()
 set(platform_sources
   platform.cpp
   resource.cpp
@@ -49,7 +66,7 @@ foreach(target IN LISTS platform_targets)
   target_compile_features(${target} PUBLIC cxx_std_20)
   target_include_directories(${target} PUBLIC "${PROJECT_SOURCE_DIR}/include")
   target_link_libraries(${target} PUBLIC watchdog_io watchdog_state
-    PRIVATE watchdog_simdjson watchdog_tomlplusplus watchdog_ada watchdog_llhttp OpenSSL::SSL OpenSSL::Crypto)
+    PRIVATE watchdog_simdjson watchdog_tomlplusplus watchdog_ada watchdog_llhttp ${platform_tls})
   if(TARGET watchdog_asio)
     target_link_libraries(${target} PRIVATE watchdog_asio)
     target_compile_definitions(${target} PRIVATE WATCHDOG_PLATFORM_ASIO)
@@ -71,7 +88,7 @@ if(WATCHDOG_BUILD_TESTS)
     "${broker_tests}/fixed_gateway_test.cpp"
     "${broker_tests}/ipc_test.cpp"
     "${broker_tests}/wire_test.cpp")
-  target_link_libraries(watchdog_broker_tests PRIVATE ${platform_test_library} watchdog_doctest OpenSSL::Crypto)
+  target_link_libraries(watchdog_broker_tests PRIVATE ${platform_test_library} watchdog_doctest ${platform_tls})
   add_executable(watchdog_platform_fixture_worker "${platform_tests}/fixture_worker.cpp")
   add_executable(watchdog_platform_fixture_helper "${platform_tests}/fixture_helper.cpp")
   target_link_libraries(watchdog_platform_fixture_worker PRIVATE ${platform_test_library})
@@ -101,7 +118,7 @@ if(WATCHDOG_BUILD_TESTS)
     "${platform_tests}/socket_fixture.cpp"
     "${platform_tests}/transport_test.cpp"
     "${platform_tests}/transport_tls_test.cpp")
-  target_link_libraries(watchdog_transport_tests PRIVATE ${platform_test_library} watchdog_doctest OpenSSL::SSL)
+  target_link_libraries(watchdog_transport_tests PRIVATE ${platform_test_library} watchdog_doctest ${platform_tls})
   add_test(NAME platform.transport COMMAND watchdog_transport_tests)
   set_tests_properties(platform.transport PROPERTIES TIMEOUT 60)
 
@@ -117,7 +134,7 @@ if(WATCHDOG_BUILD_TESTS)
     "${platform_tests}/socket_confinement_test.cpp"
     "${platform_tests}/gateway_reload_confinement_test.cpp"
     "${platform_tests}/pool_repair_confinement_test.cpp")
-  target_link_libraries(watchdog_engine_integration_tests PRIVATE ${platform_test_library} watchdog_doctest OpenSSL::Crypto)
+  target_link_libraries(watchdog_engine_integration_tests PRIVATE ${platform_test_library} watchdog_doctest ${platform_tls})
   target_compile_definitions(watchdog_engine_integration_tests PRIVATE
     WATCHDOG_MAINTENANCE_WORKER="$<TARGET_FILE:watchdog_maintenance_worker>"
     WATCHDOG_MACOS_POLICY_ROOT="${platform_policies}")
