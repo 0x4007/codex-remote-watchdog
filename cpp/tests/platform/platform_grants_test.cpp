@@ -51,7 +51,7 @@ core::VerifiedSocketPath fixed_socket() {
     return core::VerifiedSocketPath::make("/tmp/codex-daemon-431/0123456789abcdef").value();
 }
 
-TEST_CASE("all_seventeen_verbs_get_only_their_declared_endpoint_and_fixed_families") {
+TEST_CASE("all_verbs_get_only_their_declared_endpoint_and_fixed_families") {
     for (const auto verb : core::ALL_VERBS) {
         CAPTURE(core::as_str(verb));
         const auto grant = helper_grant(verb);
@@ -62,6 +62,10 @@ TEST_CASE("all_seventeen_verbs_get_only_their_declared_endpoint_and_fixed_famili
         CHECK_FALSE(grant.allows_endpoint(EndpointKind::notify));
         CHECK((!grant.allows_fixed(Kind::codex_update) || verb == Verb::update));
         CHECK((!grant.allows_fixed(Kind::mac_gateway_definition_reload) || verb == Verb::gateway_reload));
+        CHECK(grant.allows_fixed(Kind::gateway_ensure_start) == (verb == Verb::gateway_ensure));
+        CHECK(grant.allows_fixed(Kind::gateway_restart) == (verb == Verb::gateway_restart));
+        CHECK(grant.allows_fixed(Kind::gateway_unit_read) ==
+              (verb == Verb::cycle || verb == Verb::gateway_ensure || verb == Verb::gateway_restart));
         CHECK((!grant.allows_fixed(Kind::external_only_gateway_pool_repair) || verb == Verb::gateway_pool_repair));
         CHECK((!grant.allows_fixed(Kind::publish_bound_socket) || verb == Verb::recover));
         CHECK((!grant.allows_fixed(Kind::bound_socket_read) || verb == Verb::recover));
@@ -153,12 +157,36 @@ TEST_CASE("fixed_operation_needs_remain_exhaustive_and_narrow") {
     using namespace core::fixed;
     CHECK(needs_of(GatewayListenerRead{}) == std::vector{VerbNeed::service_read});
     CHECK(needs_of(GatewayJobRead{}) == std::vector{VerbNeed::service_read});
+    CHECK(needs_of(GatewayUnitRead{}) == std::vector{VerbNeed::service_read});
+    CHECK(needs_of(GatewayEnsureStart{}) == std::vector{VerbNeed::service_tools});
+    CHECK(needs_of(GatewayRestart{}) == std::vector{VerbNeed::service_tools});
     CHECK(needs_of(MacGatewayDefinitionReload{}) == std::vector{VerbNeed::service_tools});
     CHECK(needs_of(BoundSocketRead{431}) == std::vector{VerbNeed::process_table});
     const std::vector socket_needs{VerbNeed::socket, VerbNeed::process_table};
     CHECK(needs_of((PublishBoundSocket{431, fixed_socket()})) == socket_needs);
     CHECK(needs_of(ClearStalePrimarySocket{}) == socket_needs);
     CHECK(core::GatewayReadKind::models != core::GatewayReadKind::admin_capacity);
+}
+
+TEST_CASE("gateway service verbs receive only their host read and one effect") {
+    for (const auto verb : {Verb::gateway_ensure, Verb::gateway_restart}) {
+        const auto operation = verb == Verb::gateway_ensure ? Kind::gateway_ensure_start : Kind::gateway_restart;
+        for (const auto host : core::HOST_ORDER) {
+            CAPTURE(core::as_str(verb));
+            CAPTURE(core::as_str(host));
+            const auto grant = helper_grant(verb, host);
+            const auto read = host == HostId::mac ? Kind::gateway_job_read : Kind::gateway_unit_read;
+            CHECK(grant.fixed_operations() == std::set<Kind>{read, operation});
+            CHECK(grant.needs() == std::vector<VerbNeed>{VerbNeed::service_read, VerbNeed::service_tools});
+            CHECK(grant.endpoints().empty());
+            CHECK(grant.read_roots().empty());
+            CHECK(grant.write_roots().empty());
+            CHECK(grant.rpc_profiles().empty());
+        }
+        const auto pi = worker_grant(ExecutionTarget::local_pi(), PlatformRole::helper, invocation(verb));
+        REQUIRE(pi);
+        CHECK(pi->fixed_operations().empty());
+    }
 }
 
 TEST_CASE("bound_socket_pid_range_is_platform_bounded") {
@@ -253,7 +281,7 @@ TEST_CASE("helper_context_requires_the_exact_cycle_read_capability") {
     CHECK(negative.error().kind == PlatformErrorKind::capability);
 }
 
-TEST_CASE("platform_entrypoints_are_no_arg_and_exact_seventeen_verbs") {
+TEST_CASE("platform_entrypoints_are_no_arg_and_exact_helper_verbs") {
     CHECK(controller_entry_arguments({}));
     const std::array option{std::string("--help")};
     const auto invalid = controller_entry_arguments(option);
@@ -264,9 +292,9 @@ TEST_CASE("platform_entrypoints_are_no_arg_and_exact_seventeen_verbs") {
         {"refresh-profile", "pavlovcik"}, {"adopt"}, {"export", "primary"},
         {"import", "primary", "-", std::string(16, 'f')}, {"recover"}, {"restart-daemon"},
         {"logs", "40"}, {"update"}, {"config-ensure"}, {"gateway-reload"},
-        {"gateway-pool"}, {"gateway-pool-repair"},
+        {"gateway-pool"}, {"gateway-pool-repair"}, {"gateway-ensure"}, {"gateway-restart"},
     };
-    REQUIRE(helpers.size() == 17);
+    REQUIRE(helpers.size() == core::ALL_VERBS.size());
     for (const auto& args : helpers) {
         const auto parsed = helper_entry_arguments(args);
         REQUIRE(parsed);
@@ -287,6 +315,7 @@ TEST_CASE("cycle_listener_reads_map_only_to_read_capability") {
     const auto reads = cycle_read_operations();
     CHECK(std::holds_alternative<GatewayListenerRead>(reads[0]));
     CHECK(std::holds_alternative<GatewayJobRead>(reads[1]));
+    CHECK(std::holds_alternative<GatewayUnitRead>(reads[2]));
     for (const auto& read : reads) {
         CHECK(fixed_operation_name(read).find("reload") == std::string_view::npos);
     }

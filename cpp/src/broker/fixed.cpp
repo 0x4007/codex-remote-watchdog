@@ -16,12 +16,14 @@ std::chrono::milliseconds fixed_timeout(const core::FixedOperation& op) {
     case FixedOperationKind::daemon_launcher: return 60s;
     case FixedOperationKind::native_owner_daemon_start:
     case FixedOperationKind::native_owner_daemon_stop:
+    case FixedOperationKind::gateway_ensure_start:
     case FixedOperationKind::native_remote_recover: return 30s;
     case FixedOperationKind::native_remote_enable:
     case FixedOperationKind::native_remote_stop: return 20s;
     case FixedOperationKind::publish_bound_socket:
     case FixedOperationKind::clear_stale_primary_socket: return 10s;
-    case FixedOperationKind::mac_gateway_definition_reload: return 45s;
+    case FixedOperationKind::mac_gateway_definition_reload:
+    case FixedOperationKind::gateway_restart: return 45s;
     default: return 15s;
     }
 }
@@ -73,6 +75,8 @@ namespace {
 constexpr std::string_view daemon_job = "gui/501/com.openai.codex-remote-daemon";
 constexpr std::string_view daemon_plist = "/Users/nv/Library/LaunchAgents/com.openai.codex-remote-daemon.plist";
 constexpr std::string_view gateway_job = "gui/501/com.ubiquity.ai.local";
+#else
+constexpr std::string_view gateway_unit = "ai-ubq-fi.service";
 #endif
 
 Spec spec(fs::path program, std::vector<std::string> args,
@@ -123,6 +127,29 @@ Result<Spec> Executor::fixed_spec(const Operation& op) const {
         return spec("/bin/launchctl", {"print", std::string(gateway_job)}, duration, Env{});
 #else
         return Error::invalid_request;
+#endif
+    }
+    if (std::holds_alternative<fx::GatewayUnitRead>(op)) {
+#ifdef __APPLE__
+        return Error::invalid_request;
+#else
+        if (grant.target().remote_host() != core::HostId::vps) return Error::denied;
+        return spec("/usr/bin/systemctl", {"show", "--property=ActiveState", "--value",
+                                          std::string(gateway_unit)}, duration, Env{});
+#endif
+    }
+    const bool ensure_start = std::holds_alternative<fx::GatewayEnsureStart>(op);
+    if (ensure_start || std::holds_alternative<fx::GatewayRestart>(op)) {
+#ifdef __APPLE__
+        if (grant.target().remote_host() != core::HostId::mac) return Error::denied;
+        std::vector<std::string> args{"kickstart"};
+        if (!ensure_start) args.emplace_back("-k");
+        args.emplace_back(gateway_job);
+        return spec("/bin/launchctl", std::move(args), duration, Env{});
+#else
+        if (grant.target().remote_host() != core::HostId::vps) return Error::denied;
+        return spec("/usr/bin/sudo", {"-n", "/usr/bin/systemctl", ensure_start ? "start" : "restart",
+                                     std::string(gateway_unit)}, duration);
 #endif
     }
     const auto primary = *core::ProfileId::parse("primary");

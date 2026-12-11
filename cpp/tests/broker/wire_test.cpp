@@ -10,6 +10,24 @@
 namespace watchdog::platform {
 namespace {
 
+TEST_CASE("fixed gateway service messages are exact and parameterless") {
+    for (const std::string op : {"fixed-gateway-unit-read", "fixed-gateway-job-read",
+                                 "fixed-gateway-ensure-start", "fixed-gateway-restart"}) {
+        CAPTURE(op);
+        const auto expected = "{\"id\":1,\"op\":\"" + op + "\"}";
+        const auto decoded = wire::decode_envelope(expected);
+        REQUIRE(decoded);
+        const auto encoded = wire::encode(*decoded);
+        REQUIRE(encoded);
+        CHECK(*encoded == expected);
+        for (const auto field : {"unit", "target", "command", "args", "url"}) {
+            auto extended = core::parse_json(expected).value();
+            core::set(*extended.as_object(), field, "fixture");
+            CHECK_FALSE(wire::decode_envelope(core::serialize_json(extended)));
+        }
+    }
+}
+
 TEST_CASE("socket_state_wire_is_exact") {
     const auto request = wire::decode_envelope(
         R"({"id":1,"op":"socket-state","profile":"primary"})");

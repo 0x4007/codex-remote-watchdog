@@ -4,6 +4,7 @@
 #include "controller-worker.hpp"
 #include "helper-worker.hpp"
 #include "worker-entry.hpp"
+#include "../broker/runtime_fixture.hpp"
 #include "../credentials/fixtures.hpp"
 #include "../platform/platform_fixture.hpp"
 #include "watchdog/io/process.hpp"
@@ -118,8 +119,8 @@ TEST_CASE("production supervisor invocations preserve CLI exit codes without a r
     }
     for (const auto& args : std::vector<std::vector<std::string>>{
             {}, {"--version"}, {"shell", "true"}, {"inspect", "extra"}, {"validate"},
-            {"validate", "../primary"}, {"validate", "ubiquity"}, {"gateway-ensure"},
-            {"gateway-restart"}, {"logs", "no"}, {"import", "primary", "-", "bad"}}) {
+            {"validate", "../primary"}, {"validate", "ubiquity"}, {"gateway-ensure", "vps"},
+            {"gateway-restart", "other.service"}, {"logs", "no"}, {"import", "primary", "-", "bad"}}) {
         const auto output = run_app(WATCHDOG_HELPER_APP, args);
         CHECK(output.code == 64);
         CHECK(output.stdout_bytes.empty());
@@ -140,14 +141,15 @@ TEST_CASE("production supervisor invocations preserve CLI exit codes without a r
     CHECK(oversized.stderr_bytes.empty());
 }
 
-TEST_CASE("all seventeen native verb spellings reach worker bootstrap") {
+TEST_CASE("all native verb spellings reach worker bootstrap") {
     const std::vector<std::vector<std::string>> invocations{
         {"inspect"}, {"probe"}, {"cycle"}, {"validate", "primary"}, {"validate-all"},
         {"refresh-profile", "pavlovcik"}, {"adopt"}, {"export", "primary"},
         {"import", "primary", "-", std::string(16, 'f')}, {"recover"}, {"restart-daemon"},
         {"logs", "40"}, {"update"}, {"config-ensure"}, {"gateway-reload"}, {"gateway-pool"},
-        {"gateway-pool-repair"},
+        {"gateway-pool-repair"}, {"gateway-ensure"}, {"gateway-restart"},
     };
+    REQUIRE(invocations.size() == core::ALL_VERBS.size());
     for (const auto& args : invocations) {
         CAPTURE(args.front());
         // A missing broker stops accepted worker argv before any engine effect.
@@ -365,6 +367,88 @@ TEST_CASE("supervised helper reports a broker-denied gateway read under its nati
     const auto* read = std::get_if<wire::NetworkGatewayRead>(&calls.front());
     REQUIRE(read);
     CHECK(read->kind == "upstream-health");
+}
+
+TEST_CASE("confined gateway helpers dispatch only the admitted fixed host command") {
+    namespace fx = core::fixed;
+    using platform::FixedFixturePhase;
+    using platform::tests::process;
+    const TempDirectory fixture("wd-gateway-worker-");
+    const auto home = fs::canonical(fixture.path());
+    const auto release = platform::tests::fixture_release(home / "release", fixture_target);
+    fs::create_directory(release.root);
+#ifdef __APPLE__
+    const core::FixedOperation read = fx::GatewayJobRead{};
+    const std::string job = "\npath = " + std::string(platform::GATEWAY_PLIST_PATH) +
+                            "\narguments = {\nfixture-gateway\n}\n";
+    const auto active = process(0, "state = running" + job);
+    const auto inactive = process(0, "state = exited" + job);
+#else
+    const core::FixedOperation read = fx::GatewayUnitRead{};
+    const auto active = process(0, "active\n");
+    const auto inactive = process(0, "inactive\n");
+#endif
+    for (const bool start : {true, false}) {
+        const auto name = start ? "gateway-ensure" : "gateway-restart";
+        const std::vector<std::string> args{name};
+        const core::FixedOperation effect = start ? core::FixedOperation(fx::GatewayEnsureStart{})
+                                                  : core::FixedOperation(fx::GatewayRestart{});
+        for (const bool remove_grant : {false, true}) {
+            CAPTURE(name);
+            CAPTURE(remove_grant);
+            auto grant = platform::admit_helper_for_fixture(home, fixture_target, args);
+            REQUIRE(grant);
+            std::vector<platform::FixedFixtureStep> steps{{read, FixedFixturePhase::main, start ? inactive : active}};
+            if (remove_grant) {
+                REQUIRE(grant->remove_fixed_for_fixture(platform::fixed_operation_kind(effect)));
+            } else {
+                steps.push_back({effect, FixedFixturePhase::main, process(0)});
+                steps.push_back({read, FixedFixturePhase::main, active});
+            }
+            auto setup = platform::Supervisor::fixture_with_fixed_effects(*grant, release,
+                std::make_unique<platform::tests::NoNetwork>(), std::move(steps));
+            REQUIRE(setup);
+            auto launch = platform::prepare(*grant, WATCHDOG_HELPER_APP, release.root,
+                                            WATCHDOG_APP_MACOS_POLICIES, args);
+            REQUIRE(launch);
+            launch->set_fixture_deadline(5s);
+            const auto output = platform::run_confined(std::move(setup->first), std::move(*launch));
+            REQUIRE(output);
+            INFO(text(output->stderr_bytes));
+            REQUIRE(output->code == 0);
+            const auto envelope = helper_output(std::ostringstream(text(output->stdout_bytes)));
+            CHECK(envelope.op == name);
+            CHECK(envelope.ok == !remove_grant);
+            const auto* result = core::find(envelope.fields, "result");
+            REQUIRE(result);
+            REQUIRE(setup->second.assert_consumed());
+            const auto calls = setup->second.calls();
+            if (remove_grant) {
+                CHECK(*result == core::Json(start ? "start-failed" : "restart-failed"));
+                REQUIRE(calls.size() == 1);
+            } else {
+                CHECK(*result == core::Json(start ? "started" : "restarted"));
+                REQUIRE(calls.size() == 3);
+                CHECK(calls[1].timeout == (start ? 30s : 45s));
+                CHECK_FALSE(calls[1].stdin_present);
+#ifdef __APPLE__
+                const std::string label = "gui/501/com.ubiquity.ai.local";
+                CHECK(calls[0].program == "/bin/launchctl");
+                CHECK(calls[0].args == std::vector<std::string>{"print", label});
+                CHECK(calls[1].program == "/bin/launchctl");
+                const auto expected = start ? std::vector<std::string>{"kickstart", label}
+                                            : std::vector<std::string>{"kickstart", "-k", label};
+#else
+                CHECK(calls[0].program == "/usr/bin/systemctl");
+                CHECK(calls[0].args == std::vector<std::string>{"show", "--property=ActiveState", "--value", "ai-ubq-fi.service"});
+                CHECK(calls[1].program == "/usr/bin/sudo");
+                const std::vector<std::string> expected{"-n", "/usr/bin/systemctl",
+                                                        start ? "start" : "restart", "ai-ubq-fi.service"};
+#endif
+                CHECK(calls[1].args == expected);
+            }
+        }
+    }
 }
 
 #ifdef __linux__

@@ -21,6 +21,9 @@ bool supported_pair(const core::FixedOperation& op, Phase phase) {
     if (std::holds_alternative<fx::VersionRead>(op) ||
         std::holds_alternative<fx::GatewayListenerRead>(op) ||
         std::holds_alternative<fx::GatewayJobRead>(op) ||
+        std::holds_alternative<fx::GatewayUnitRead>(op) ||
+        std::holds_alternative<fx::GatewayEnsureStart>(op) ||
+        std::holds_alternative<fx::GatewayRestart>(op) ||
         std::holds_alternative<fx::BoundSocketRead>(op)) return phase == Phase::main;
     if (auto remote = std::get_if<fx::NativeRemoteEnable>(&op)) {
         return remote->profile.value() == "primary" && phase == Phase::main;

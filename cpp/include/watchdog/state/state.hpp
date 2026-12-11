@@ -42,6 +42,12 @@ struct HostState {
     std::optional<std::string> gateway_outcome;
     std::optional<std::int64_t> gateway_outage_since_ms;
     std::optional<bool> gateway_outage_alerted;
+    std::uint32_t gateway_unhealthy_cycles = 0;
+    std::optional<std::int64_t> gateway_ensure_attempt_ms;
+    std::optional<std::int64_t> gateway_restart_attempt_ms;
+    std::optional<std::string> gateway_ensure_pending;
+    std::optional<std::string> gateway_ensure_detail;
+    std::optional<std::string> gateway_unit_state;
     core::JsonObject extra;
 
     bool operator==(const HostState&) const = default;

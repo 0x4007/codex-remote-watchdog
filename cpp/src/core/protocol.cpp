@@ -638,7 +638,8 @@ HelperRequest::HelperRequest(HelperInvocation invocation,
 
 Result<HelperRequest, HelperRequestError> HelperRequest::make(
     HelperInvocation invocation, std::optional<std::vector<std::uint8_t>> bytes) {
-    if (bytes && bytes->size() > MAX_HELPER_STDIN_BYTES) {
+    if (bytes && (bytes->size() > MAX_HELPER_STDIN_BYTES ||
+                  (!bytes->empty() && is_gateway_service_verb(invocation.verb())))) {
         return HelperRequestError::invalid_request;
     }
     return HelperRequest{std::move(invocation), std::move(bytes)};

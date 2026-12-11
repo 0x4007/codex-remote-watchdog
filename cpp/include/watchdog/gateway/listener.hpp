@@ -50,6 +50,8 @@ struct GatewayEvaluation {
     std::optional<std::string> fingerprint;
     std::optional<std::string> detail;
     core::JsonObject extra;
+    std::optional<std::uint16_t> health{};
+    std::optional<std::string> unit_state{};
     bool operator==(const GatewayEvaluation&) const = default;
 };
 
@@ -58,6 +60,7 @@ struct GatewayListenerFacts {
     std::optional<bool> reachable;
     bool refused;
     std::optional<GatewayAuthFacts> auth;
+    std::optional<std::uint16_t> health{};
     bool operator==(const GatewayListenerFacts&) const = default;
 };
 
@@ -80,6 +83,7 @@ struct GatewayInput {
     std::optional<std::string> plist_detail;
     std::optional<GatewayJobFacts> loaded;
     std::optional<std::vector<std::string>> on_disk_arguments;
+    std::optional<std::uint16_t> health{};
     bool operator==(const GatewayInput&) const = default;
 };
 

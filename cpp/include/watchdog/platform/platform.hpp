@@ -126,7 +126,7 @@ private:
 [[nodiscard]] core::Result<core::HelperInvocation, PlatformError> helper_entry_arguments(
     std::span<const std::string> args);
 
-[[nodiscard]] std::array<core::FixedOperation, 2> cycle_read_operations();
+[[nodiscard]] std::array<core::FixedOperation, 3> cycle_read_operations();
 [[nodiscard]] std::span<const core::VerbNeed> fixed_operation_needs(
     const core::FixedOperation& operation);
 
@@ -137,7 +137,8 @@ enum class EndpointKind { usage, latest_stable_release, gateway_decision, notify
 enum class FixedOperationKind {
     version_cli, version_managed, native_owner_daemon_start, native_owner_daemon_stop,
     native_remote_enable, native_remote_recover, native_remote_stop, codex_update,
-    daemon_launcher, gateway_listener_read, gateway_job_read, bound_socket_read,
+    daemon_launcher, gateway_listener_read, gateway_job_read, gateway_unit_read,
+    gateway_ensure_start, gateway_restart, bound_socket_read,
     publish_bound_socket, clear_stale_primary_socket, mac_gateway_definition_reload,
     external_only_gateway_pool_repair,
 };

@@ -292,15 +292,16 @@ TEST_CASE("verified_socket_shape_is_narrow") {
     }
 }
 
-TEST_CASE("helper_grammar_accepts_exactly_seventeen_verbs") {
+TEST_CASE("helper_grammar_accepts_exactly_nineteen_verbs") {
     const std::vector<std::vector<std::string>> helpers{
         {"inspect"}, {"probe"}, {"cycle"}, {"validate", "primary"}, {"validate-all"},
         {"refresh-profile", "pavlovcik"}, {"adopt"}, {"export", "primary"},
         {"import", "primary", "-", std::string(16, 'f')}, {"recover"}, {"restart-daemon"},
         {"logs", "40"}, {"update"}, {"config-ensure"}, {"gateway-reload"},
         {"gateway-pool"}, {"gateway-pool-repair"},
+        {"gateway-ensure"}, {"gateway-restart"},
     };
-    REQUIRE(helpers.size() == 17);
+    REQUIRE(helpers.size() == 19);
     for (std::size_t index = 0; index < helpers.size(); ++index) {
         const auto& args = helpers[index];
         const auto invocation = HelperInvocation::parse(args);

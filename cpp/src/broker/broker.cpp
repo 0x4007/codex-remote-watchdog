@@ -265,6 +265,11 @@ Result<Supervisor::DispatchReply, RuntimeError> Supervisor::dispatch_network(wir
     if (!kind) {
         return RuntimeError::invalid_request;
     }
+    if (*kind == GatewayReadKind::health &&
+        (!grant_.target().remote_host() || !grant_.invocation() ||
+         grant_.invocation()->verb() != core::Verb::cycle)) {
+        return RuntimeError::denied;
+    }
     if (grant_.invocation() && grant_.invocation()->verb() == core::Verb::gateway_reload
         && *kind != GatewayReadKind::auth_status) {
         return RuntimeError::denied;
@@ -294,6 +299,10 @@ Result<core::ProcessOutput, RuntimeError> Supervisor::run_helper(wire::RunHelper
     }
     const auto invocation = core::HelperInvocation::parse(request.args);
     if (!invocation || invocation->remote_args() != request.args) {
+        return RuntimeError::invalid_request;
+    }
+    if (core::is_gateway_service_verb(invocation->verb()) &&
+        (!request.target.remote_host() || (request.stdin_bytes && !request.stdin_bytes->empty()))) {
         return RuntimeError::invalid_request;
     }
     core::ProcessSpec spec;

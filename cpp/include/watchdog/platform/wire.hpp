@@ -52,6 +52,9 @@ struct FixedCodexUpdate {};
 struct FixedDaemonLauncher { std::string action; };
 struct FixedGatewayListenerRead {};
 struct FixedGatewayJobRead {};
+struct FixedGatewayUnitRead {};
+struct FixedGatewayEnsureStart {};
+struct FixedGatewayRestart {};
 struct FixedBoundSocketRead { std::uint32_t daemon_pid; };
 struct FixedPublishBoundSocket { std::uint32_t daemon_pid; std::string socket; };
 struct FixedClearStalePrimarySocket {};
@@ -61,7 +64,8 @@ struct FixedExternalOnlyGatewayPoolRepair { std::string profile; std::uint64_t t
 using Request = std::variant<Bootstrap, RunHelper, NetworkUsage, NetworkUsageCandidate,
     NetworkRelease, NetworkSystemOne, NetworkNotify, NetworkGatewayRead, Rpc, SocketState,
     FixedVersion, FixedNativeOwner, FixedNativeRemote, FixedCodexUpdate, FixedDaemonLauncher,
-    FixedGatewayListenerRead, FixedGatewayJobRead, FixedBoundSocketRead, FixedPublishBoundSocket,
+    FixedGatewayListenerRead, FixedGatewayJobRead, FixedGatewayUnitRead, FixedGatewayEnsureStart,
+    FixedGatewayRestart, FixedBoundSocketRead, FixedPublishBoundSocket,
     FixedClearStalePrimarySocket, FixedMacGatewayDefinitionReload, FixedExternalOnlyGatewayPoolRepair>;
 
 struct Envelope {

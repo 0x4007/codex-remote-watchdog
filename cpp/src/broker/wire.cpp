@@ -250,6 +250,9 @@ void write_request(Writer& writer, const Request& request, const AccessFields& c
         },
         [&](FixedGatewayListenerRead) { writer.field("op", "fixed-gateway-listener-read"); },
         [&](FixedGatewayJobRead) { writer.field("op", "fixed-gateway-job-read"); },
+        [&](FixedGatewayUnitRead) { writer.field("op", "fixed-gateway-unit-read"); },
+        [&](FixedGatewayEnsureStart) { writer.field("op", "fixed-gateway-ensure-start"); },
+        [&](FixedGatewayRestart) { writer.field("op", "fixed-gateway-restart"); },
         [&](FixedBoundSocketRead value) {
             writer.field("op", "fixed-bound-socket-read");
             writer.field("daemon_pid", value.daemon_pid);
@@ -556,6 +559,18 @@ Request read_request(const RequestReader& fields) {
     if (op == "fixed-gateway-job-read") {
         allow({});
         return FixedGatewayJobRead{};
+    }
+    if (op == "fixed-gateway-unit-read") {
+        allow({});
+        return FixedGatewayUnitRead{};
+    }
+    if (op == "fixed-gateway-ensure-start") {
+        allow({});
+        return FixedGatewayEnsureStart{};
+    }
+    if (op == "fixed-gateway-restart") {
+        allow({});
+        return FixedGatewayRestart{};
     }
     if (op == "fixed-bound-socket-read") {
         allow({"daemon_pid"});

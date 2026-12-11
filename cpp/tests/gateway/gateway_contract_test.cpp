@@ -144,6 +144,25 @@ TEST_CASE("gateway_reports_do_not_turn_unknown_account_metadata_into_a_fault") {
     CHECK(gateway_evaluation_from_json(to_json(evaluation)) == evaluation);
 }
 
+TEST_CASE("gateway evaluations preserve typed health and unit state and accept old reports") {
+    auto evaluation = evaluate_vps_gateway(GatewayListenerState::ok, {});
+    const auto old_wire = to_json(evaluation);
+    CHECK_FALSE(old_wire.get("health"));
+    CHECK_FALSE(old_wire.get("unitState"));
+    CHECK(gateway_evaluation_from_json(old_wire) == evaluation);
+
+    evaluation.health = 200;
+    evaluation.unit_state = "active";
+    auto wire = to_json(evaluation);
+    REQUIRE(wire.get("health"));
+    REQUIRE(wire.get("unitState"));
+    CHECK(wire.get("health")->as_u64() == 200);
+    CHECK(*wire.get("unitState") == Json("active"));
+    CHECK(gateway_evaluation_from_json(wire) == evaluation);
+    watchdog::core::set(*wire.as_object(), "health", 65536);
+    CHECK_FALSE(gateway_evaluation_from_json(wire));
+}
+
 TEST_CASE("pid_bound_lsof_parser_requires_the_exact_pid_and_an_unambiguous_socket") {
     const std::string path = "/tmp/codex-daemon-431/0123456789abcdef";
     CHECK(bound_socket_for_pid("p431\nf3\nn" + path + " type=STREAM\n", 431) == path);

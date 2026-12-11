@@ -3,6 +3,7 @@
 #include "watchdog/platform/digest.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <sys/socket.h>
 
 namespace watchdog::platform::tests {
@@ -57,6 +58,30 @@ TEST_CASE("worker_network_goes_through_the_finite_closed_broker") {
     CHECK(peer.requests() == 1);
     CHECK(usage_endpoint);
     CHECK(account_header);
+}
+
+TEST_CASE("cycle health crosses the broker as a fixed unauthenticated GET") {
+    std::string received;
+    HttpFixture peer([&](std::string_view request) {
+        received = request;
+        return http_response(503, "{}");
+    });
+    const TempDir fixture("wd-broker-health");
+    const auto target = fixture_target();
+    const auto grant = grant_for_fixture(fixture.path, target, PlatformRole::helper,
+                                          verb(core::Verb::cycle), {}, {});
+    auto supervisor = Supervisor::fixture(grant, fixture_release(fixture.path, target),
+        std::make_unique<Transport>(Endpoints::fixture(peer.base()), 2s));
+    const auto reply = network_once(std::move(supervisor),
+        core::network::GatewayRead{core::GatewayReadKind::health});
+    peer.finish();
+    REQUIRE(reply);
+    CHECK(reply->status == 503);
+    CHECK(peer.requests() == 1);
+    CHECK(received.starts_with("GET /health HTTP/1.1\r\n"));
+    std::ranges::transform(received, received.begin(),
+        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    CHECK(received.find("authorization:") == std::string::npos);
 }
 
 TEST_CASE("oversized_auth_status_reply_is_delivered_under_bounded_reply_limit") {

@@ -226,7 +226,7 @@ std::string gateway_fingerprint(std::span<const std::string> loaded,
 
 GatewayEvaluation evaluate_gateway(GatewayInput input) {
     GatewayEvaluation result{GatewayStatus::unknown, input.applicable, listener_reachable(input.listener),
-        input.listener, std::move(input.auth), input.plist_trusted, {}, {}, false, {}, {}, {}};
+        input.listener, std::move(input.auth), input.plist_trusted, {}, {}, false, {}, {}, {}, input.health};
     if (!input.host_match || !input.uid_match) {
         result.status = GatewayStatus::not_applicable;
         result.applicable = false;
@@ -339,13 +339,14 @@ GatewayJobFacts parse_launchctl_print(std::string_view text) {
             facts.last_exit_code = parse_integer<std::int64_t>(trim(field.substr(exit_prefix.size())));
         }
         if (!facts.arguments && field == "arguments = {") {
-            facts.arguments.emplace();
+            std::vector<std::string> arguments;
             while (const auto argument = next_line(text)) {
                 const auto value = trim(*argument);
                 if (value == "}") {
+                    facts.arguments = std::move(arguments);
                     break;
                 }
-                facts.arguments->emplace_back(value);
+                arguments.emplace_back(value);
             }
         }
     }

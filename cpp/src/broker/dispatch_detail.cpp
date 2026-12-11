@@ -20,6 +20,7 @@ Overload(Visitors...) -> Overload<Visitors...>;
 constexpr std::array gateway_read_kinds{
     std::pair(GatewayReadKind::models, std::string_view("models")),
     std::pair(GatewayReadKind::auth_status, std::string_view("auth-status")),
+    std::pair(GatewayReadKind::health, std::string_view("health")),
     std::pair(GatewayReadKind::admin_identity, std::string_view("admin-identity")),
     std::pair(GatewayReadKind::admin_capacity, std::string_view("admin-capacity")),
     std::pair(GatewayReadKind::upstream_health, std::string_view("upstream-health")),
@@ -101,6 +102,9 @@ wire::Request wire_operation(const FixedOperation& operation) {
         },
         [](GatewayListenerRead) -> wire::Request { return wire::FixedGatewayListenerRead{}; },
         [](GatewayJobRead) -> wire::Request { return wire::FixedGatewayJobRead{}; },
+        [](GatewayUnitRead) -> wire::Request { return wire::FixedGatewayUnitRead{}; },
+        [](GatewayEnsureStart) -> wire::Request { return wire::FixedGatewayEnsureStart{}; },
+        [](GatewayRestart) -> wire::Request { return wire::FixedGatewayRestart{}; },
         [](BoundSocketRead value) -> wire::Request { return wire::FixedBoundSocketRead{value.daemon_pid}; },
         [](const PublishBoundSocket& value) -> wire::Request {
             const auto& socket = value.socket.as_path().native();
@@ -153,6 +157,9 @@ core::Result<FixedOperation, RuntimeError> parse_fixed(const wire::Request& requ
         },
         [](wire::FixedGatewayListenerRead) -> Result { return FixedOperation(GatewayListenerRead{}); },
         [](wire::FixedGatewayJobRead) -> Result { return FixedOperation(GatewayJobRead{}); },
+        [](wire::FixedGatewayUnitRead) -> Result { return FixedOperation(GatewayUnitRead{}); },
+        [](wire::FixedGatewayEnsureStart) -> Result { return FixedOperation(GatewayEnsureStart{}); },
+        [](wire::FixedGatewayRestart) -> Result { return FixedOperation(GatewayRestart{}); },
         [](wire::FixedBoundSocketRead value) -> Result {
             return FixedOperation(BoundSocketRead{value.daemon_pid});
         },

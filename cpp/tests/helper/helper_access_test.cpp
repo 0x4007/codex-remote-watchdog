@@ -92,7 +92,7 @@ TEST_CASE("export_projects_only_the_live_leaf_and_import_request") {
     CHECK(bool(bytes(read_fixture(consumer.path() / ".codex/auth.json")) == bound.leaf));
 }
 
-TEST_CASE("all_seventeen_verbs_leave_the_unresolved_foundation_path") {
+TEST_CASE("all_helper_verbs_leave_the_unresolved_foundation_path") {
     const TempHome home("wd-verbs-");
     store_native(home.path());
     write_fixture(published_socket(home.path()), "fixture-not-a-live-socket");
@@ -111,7 +111,7 @@ TEST_CASE("all_seventeen_verbs_leave_the_unresolved_foundation_path") {
             default: invocations.push_back(*HelperInvocation::make(verb)); break;
         }
     }
-    REQUIRE(invocations.size() == 17);
+    REQUIRE(invocations.size() == 19);
     for (const auto& invocation : invocations) {
         const auto verb = invocation.verb();
         CAPTURE(core::as_str(verb));

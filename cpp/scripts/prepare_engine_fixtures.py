@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 
-def compile_recording_peer(source, target_dir, messages):
+def compile_recording_peer(source, target_dir, messages, peer_name="degraded_engines_peer"):
     required = {"watchdog_native", "tokio", "serde_json"}
     libraries = {}
     native_paths = set()
@@ -29,7 +29,7 @@ def compile_recording_peer(source, target_dir, messages):
     if libraries.keys() != required:
         raise RuntimeError("Cargo did not build the recording peer's engine libraries")
 
-    peer = Path(target_dir) / "degraded_engines_peer"
+    peer = Path(target_dir) / peer_name
     command = [os.environ.get("RUSTC", "rustc"), "--edition=2021", str(source), "-o", str(peer)]
     for directory in sorted(dependency_dirs):
         command.extend(["-L", f"dependency={directory}"])

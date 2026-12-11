@@ -16,6 +16,7 @@ std::string_view gateway_read_name(GatewayReadKind kind) noexcept {
     case GatewayReadKind::admin_identity: return "AdminIdentity";
     case GatewayReadKind::admin_capacity: return "AdminCapacity";
     case GatewayReadKind::upstream_health: return "UpstreamHealth";
+    case GatewayReadKind::health: return "Health";
     }
     return {};
 }
