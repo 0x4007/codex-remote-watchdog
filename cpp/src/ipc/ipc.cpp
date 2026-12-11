@@ -36,6 +36,13 @@ core::Result<std::pair<io::UniqueFd, io::UniqueFd>, IpcError> socket_pair() {
 #endif
     io::UniqueFd left(sockets[0]);
     io::UniqueFd right(sockets[1]);
+#if defined(__APPLE__)
+    const int enabled = 1;
+    if (::setsockopt(left.get(), SOL_SOCKET, SO_NOSIGPIPE, &enabled, sizeof(enabled)) < 0 ||
+        ::setsockopt(right.get(), SOL_SOCKET, SO_NOSIGPIPE, &enabled, sizeof(enabled)) < 0) {
+        return io_error();
+    }
+#endif
 #ifndef SOCK_CLOEXEC
     if (!set_cloexec(left.get()) || !set_cloexec(right.get())) {
         return io_error();
@@ -99,7 +106,12 @@ core::Result<void, IpcError> send_bytes(int stream, std::string_view bytes,
             header->cmsg_len = CMSG_LEN(sizeof(int));
             std::memcpy(CMSG_DATA(header), &*descriptor, sizeof(int));
         }
-        const auto sent = ::sendmsg(stream, &message, MSG_NOSIGNAL);
+#if defined(__APPLE__)
+        constexpr int send_flags = 0;  // SO_NOSIGPIPE is set on every channel.
+#else
+        constexpr int send_flags = MSG_NOSIGNAL;
+#endif
+        const auto sent = ::sendmsg(stream, &message, send_flags);
         if (sent < 0 && errno == EINTR) {
             continue;
         }

@@ -165,6 +165,12 @@ std::optional<std::string> url_authorization(const ada::url_aggregator& url) {
 }  // namespace
 
 Result<core::HttpReply> exchange(const Request& request, std::size_t body_limit, std::chrono::milliseconds timeout) {
+    return exchange_with_resolver(request, body_limit, timeout, {});
+}
+
+Result<core::HttpReply> exchange_with_resolver(const Request& request, std::size_t body_limit,
+                                               std::chrono::milliseconds timeout,
+                                               const Resolver& resolver) {
     const auto deadline = Clock::now() + timeout;
     const auto url = ada::parse(request.url);
     if (!url || (url->get_protocol() != "http:" && url->get_protocol() != "https:") ||
@@ -199,7 +205,7 @@ Result<core::HttpReply> exchange(const Request& request, std::size_t body_limit,
 
     auto host = url->get_hostname();
     if (host.starts_with('[') && host.ends_with(']')) host = host.substr(1, host.size() - 2);
-    auto stream = Stream::connect(std::string(host), port, tls, deadline);
+    auto stream = Stream::connect(std::string(host), port, tls, deadline, resolver);
     if (!stream) return stream.error();
     const auto sent = stream->write_all(bytes);
     if (!sent) return sent.error();

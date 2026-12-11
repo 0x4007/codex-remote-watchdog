@@ -10,6 +10,7 @@
 #include <fstream>
 #include <iterator>
 #include <string_view>
+#include <unistd.h>
 #include <vector>
 
 namespace release_fixtures {

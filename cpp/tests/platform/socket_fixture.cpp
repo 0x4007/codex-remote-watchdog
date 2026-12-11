@@ -33,8 +33,13 @@ bool read_exact(int fd, char* buf, std::size_t size) {
 }
 
 bool send_all(int fd, std::string_view bytes) {
+#if defined(__APPLE__)
+    constexpr int send_flags = 0;  // SO_NOSIGPIPE is set on accepted sockets.
+#else
+    constexpr int send_flags = MSG_NOSIGNAL;
+#endif
     while (!bytes.empty()) {
-        const auto n = ::send(fd, bytes.data(), bytes.size(), MSG_NOSIGNAL);
+        const auto n = ::send(fd, bytes.data(), bytes.size(), send_flags);
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) return false;
         bytes.remove_prefix(static_cast<std::size_t>(n));
@@ -135,6 +140,11 @@ io::UniqueFd accept_one(int fd, const std::atomic_bool& stopping) {
         io::UniqueFd client(::accept(fd, nullptr, nullptr));
         if (!client && errno == EINTR) continue;
         expect(bool(client), "accept fixture connection");
+#if defined(__APPLE__)
+        const int enabled = 1;
+        expect(::setsockopt(client.get(), SOL_SOCKET, SO_NOSIGPIPE, &enabled, sizeof(enabled)) == 0,
+               "fixture no-SIGPIPE setup");
+#endif
         timeval timeout{3, 0};
         expect(::setsockopt(client.get(), SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) == 0 &&
                ::setsockopt(client.get(), SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) == 0,

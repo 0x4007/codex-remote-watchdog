@@ -77,7 +77,12 @@ void send_descriptors(const FdChannel& sender, std::string_view body,
     descriptor->cmsg_type = SCM_RIGHTS;
     descriptor->cmsg_len = CMSG_LEN(sizeof(files));
     std::memcpy(CMSG_DATA(descriptor), files.data(), sizeof(files));
-    REQUIRE(::sendmsg(sender.native_handle(), &message, MSG_NOSIGNAL)
+#if defined(__APPLE__)
+    constexpr int send_flags = 0;  // FdChannel sets SO_NOSIGPIPE on Darwin.
+#else
+    constexpr int send_flags = MSG_NOSIGNAL;
+#endif
+    REQUIRE(::sendmsg(sender.native_handle(), &message, send_flags)
             == static_cast<ssize_t>(header.size() + body.size()));
 }
 

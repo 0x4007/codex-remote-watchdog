@@ -1,6 +1,10 @@
 #include "engine_fixture.hpp"
 #include "../../src/platform/transport_internal.hpp"
 
+#include <cstring>
+#include <netinet/in.h>
+#include <poll.h>
+
 namespace watchdog::platform::tests {
 namespace {
 using Error = core::RuntimeError;
@@ -210,5 +214,122 @@ TEST_CASE("response framing distinguishes a clean EOF from a partial declared bo
         peer.finish();
     }
 }
+
+namespace {
+sockaddr_in loopback_socket_address(std::uint16_t port) {
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = htons(port);
+#ifdef __APPLE__
+    address.sin_len = static_cast<decltype(address.sin_len)>(sizeof(address));
+#endif
+    return address;
+}
+
+http_detail::Address loopback_address(std::uint16_t port) {
+    http_detail::Address address;
+    const auto value = loopback_socket_address(port);
+    address.size = sizeof(value);
+    std::memcpy(&address.storage, &value, sizeof(value));
+    return address;
+}
+
+std::uint16_t unused_loopback_port() {
+    const io::UniqueFd probe(::socket(AF_INET, SOCK_STREAM, 0));
+    REQUIRE(probe);
+    auto address = loopback_socket_address(0);
+    REQUIRE(::bind(probe.get(), reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0);
+    socklen_t size = sizeof(address);
+    REQUIRE(::getsockname(probe.get(), reinterpret_cast<sockaddr*>(&address), &size) == 0);
+    return ntohs(address.sin_port);
+}
+
+#if defined(__linux__)
+// Linux silently drops a SYN once the listener's accept queue is full, which
+// makes a deterministic unresponsive address without root or firewall rules.
+class BlackholedAddress {
+public:
+    BlackholedAddress() {
+        listener_.reset(::socket(AF_INET, SOCK_STREAM, 0));
+        REQUIRE(listener_);
+        const int reuse = 1;
+        REQUIRE(::setsockopt(listener_.get(), SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse)) == 0);
+        auto address = loopback_socket_address(0);
+        REQUIRE(::bind(listener_.get(), reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0);
+        REQUIRE(::listen(listener_.get(), 1) == 0);
+        socklen_t size = sizeof(address);
+        REQUIRE(::getsockname(listener_.get(), reinterpret_cast<sockaddr*>(&address), &size) == 0);
+        port_ = ntohs(address.sin_port);
+
+        for (int attempt = 0; attempt < 64; ++attempt) {
+            io::UniqueFd pending(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0));
+            REQUIRE(pending);
+            const auto attempt_address = loopback_socket_address(port_);
+            const auto rc = ::connect(pending.get(), reinterpret_cast<const sockaddr*>(&attempt_address),
+                                      sizeof(attempt_address));
+            if (rc != 0 && errno != EINPROGRESS && errno != EINTR) continue;
+            pollfd ready{pending.get(), POLLOUT, 0};
+            const auto state = ::poll(&ready, 1, 50);
+            REQUIRE(state >= 0);
+            if (state == 0) {
+                pending_ = std::move(pending);
+                return;
+            }
+            int error = 0;
+            socklen_t error_size = sizeof(error);
+            (void)::getsockopt(pending.get(), SOL_SOCKET, SO_ERROR, &error, &error_size);
+            held_.push_back(std::move(pending));
+        }
+        FAIL("could not fill the Linux black-hole accept queue");
+    }
+
+    http_detail::Address address() const { return loopback_address(port_); }
+
+private:
+    io::UniqueFd listener_;
+    io::UniqueFd pending_;
+    std::vector<io::UniqueFd> held_;
+    std::uint16_t port_ = 0;
+};
+#endif
+}  // namespace
+
+TEST_CASE("refused_first_address_falls_back_to_the_next") {
+    HttpFixture peer([](std::string_view) { return http_response(200, R"({"ok":true})"); });
+    const auto resolver = [&](const std::string&, std::uint16_t, std::chrono::steady_clock::time_point)
+        -> http_detail::Result<std::vector<http_detail::Address>> {
+        return std::vector<http_detail::Address>{loopback_address(unused_loopback_port()),
+                                                 loopback_address(peer.port())};
+    };
+    const http_detail::Request request{"GET", "http://fallback.invalid/fixture", {}, std::nullopt};
+    const auto reply = http_detail::exchange_with_resolver(request, core::MAX_NETWORK_BODY_BYTES, 2s, resolver);
+    REQUIRE(reply);
+    CHECK(reply->status == 200);
+    CHECK(std::string(reply->body.begin(), reply->body.end()) == R"({"ok":true})");
+    peer.finish();
+    CHECK(peer.requests() == 1);
+}
+
+#if defined(__linux__)
+TEST_CASE("blackholed_first_address_does_not_consume_the_shared_deadline") {
+    HttpFixture peer([](std::string_view) { return http_response(200, R"({"ok":true})"); });
+    const BlackholedAddress blackhole;
+    const auto resolver = [&](const std::string&, std::uint16_t, std::chrono::steady_clock::time_point)
+        -> http_detail::Result<std::vector<http_detail::Address>> {
+        return std::vector<http_detail::Address>{blackhole.address(), loopback_address(peer.port())};
+    };
+    const auto started = std::chrono::steady_clock::now();
+    const http_detail::Request request{"GET", "http://fallback.invalid/fixture", {}, std::nullopt};
+    const auto reply = http_detail::exchange_with_resolver(request, core::MAX_NETWORK_BODY_BYTES, 1500ms, resolver);
+    const auto elapsed = std::chrono::steady_clock::now() - started;
+    REQUIRE(reply);
+    CHECK(reply->status == 200);
+    CHECK(std::string(reply->body.begin(), reply->body.end()) == R"({"ok":true})");
+    CHECK(elapsed < 1500ms);
+    peer.finish();
+    CHECK(peer.requests() == 1);
+}
+#endif
 }  // namespace
 }  // namespace watchdog::platform::tests

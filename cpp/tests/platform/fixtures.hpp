@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
+#include <unistd.h>
 
 namespace watchdog::platform::tests {
 namespace fs = std::filesystem;

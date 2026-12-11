@@ -14,7 +14,8 @@ using Deadline = std::chrono::steady_clock::time_point;
 // monotonic deadline, including name resolution, TCP, TLS and response reads.
 class Stream {
 public:
-    [[nodiscard]] static Result<Stream> connect(std::string host, std::uint16_t port, bool tls, Deadline end);
+    [[nodiscard]] static Result<Stream> connect(std::string host, std::uint16_t port, bool tls, Deadline end,
+                                                const Resolver& resolver = {});
     [[nodiscard]] Result<void> write_all(std::string_view bytes);
     [[nodiscard]] Result<std::size_t> read(std::span<char> buffer);
 

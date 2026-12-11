@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <unistd.h>
 #include <vector>
 
 namespace watchdog::platform {

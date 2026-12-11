@@ -27,11 +27,6 @@ namespace watchdog::platform::http_detail {
 namespace {
 using Clock = std::chrono::steady_clock;
 
-struct Address {
-    sockaddr_storage storage{};
-    socklen_t size{};
-};
-
 std::optional<Address> numeric_address(const std::string& name, std::uint16_t port) {
     Address result;
     sockaddr_in v4{};
@@ -134,7 +129,12 @@ Result<void> ready(int fd, short events, Deadline end) {
     }
 }
 
-Result<io::UniqueFd> connect_one(const Address& address, Deadline end) {
+struct Attempt {
+    io::UniqueFd fd;
+    bool pending = false;
+};
+
+Result<Attempt> begin_connect(const Address& address) {
 #ifdef SOCK_CLOEXEC
     constexpr int flags = SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK;
 #else
@@ -147,15 +147,71 @@ Result<io::UniqueFd> connect_one(const Address& address, Deadline end) {
         return Error::transport;
     }
 #endif
-    const auto rc = ::connect(fd.get(), reinterpret_cast<const sockaddr*>(&address.storage), address.size);
-    if (rc == 0) return fd;
-    if (errno != EINPROGRESS && errno != EINTR && errno != EWOULDBLOCK) return Error::transport;
-    auto connected = ready(fd.get(), POLLOUT, end);
-    if (!connected) return connected.error();
-    int error = 0;
-    socklen_t len = sizeof(error);
-    if (::getsockopt(fd.get(), SOL_SOCKET, SO_ERROR, &error, &len) != 0 || error != 0) return Error::transport;
-    return fd;
+    for (;;) {
+        const auto rc = ::connect(fd.get(), reinterpret_cast<const sockaddr*>(&address.storage), address.size);
+        if (rc == 0) return Attempt{std::move(fd), false};
+        if (errno == EINTR) continue;
+        if (errno == EINPROGRESS || errno == EWOULDBLOCK || errno == EALREADY) {
+            return Attempt{std::move(fd), true};
+        }
+        return Error::transport;
+    }
+}
+
+// The Rust reqwest client starts an alternate address after a short delay while
+// the first attempt is still pending. A single address must never consume the
+// whole request deadline when a later resolver result could connect.
+constexpr auto kFallbackDelay = std::chrono::milliseconds(250);
+
+Result<io::UniqueFd> connect_any(const std::vector<Address>& addresses, Deadline end) {
+    std::vector<io::UniqueFd> pending;
+    pending.reserve(addresses.size());
+    std::size_t next = 0;
+    auto next_start = Clock::now();
+    while (next < addresses.size() || !pending.empty()) {
+        const auto now = Clock::now();
+        if (now >= end) return Error::deadline;
+        if (next < addresses.size() && (pending.empty() || now >= next_start)) {
+            auto attempt = begin_connect(addresses[next++]);
+            if (!attempt) {
+                next_start = Clock::now();
+                continue;
+            }
+            if (!attempt->pending) return std::move(attempt->fd);
+            pending.push_back(std::move(attempt->fd));
+            next_start = Clock::now() + kFallbackDelay;
+            continue;
+        }
+        auto wait_until = end;
+        if (next < addresses.size() && next_start < wait_until) wait_until = next_start;
+        const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(wait_until - Clock::now()).count();
+        if (remaining <= 0) continue;
+        std::vector<pollfd> events;
+        events.reserve(pending.size());
+        for (const auto& fd : pending) events.push_back(pollfd{fd.get(), POLLOUT, 0});
+        const auto timeout = static_cast<int>(std::min<std::chrono::milliseconds::rep>(
+            remaining, std::numeric_limits<int>::max()));
+        const auto ready_count = ::poll(events.data(), static_cast<nfds_t>(events.size()), timeout);
+        if (ready_count < 0) {
+            if (errno == EINTR) continue;
+            return Error::transport;
+        }
+        if (ready_count == 0) continue;
+        for (std::size_t index = 0; index < events.size();) {
+            if ((events[index].revents & (POLLOUT | POLLERR | POLLHUP)) == 0) {
+                ++index;
+                continue;
+            }
+            int error = 0;
+            socklen_t len = sizeof(error);
+            if (::getsockopt(pending[index].get(), SOL_SOCKET, SO_ERROR, &error, &len) == 0 && error == 0) {
+                return std::move(pending[index]);
+            }
+            pending.erase(pending.begin() + static_cast<std::ptrdiff_t>(index));
+            events.erase(events.begin() + static_cast<std::ptrdiff_t>(index));
+        }
+    }
+    return Error::transport;
 }
 
 // OpenSSL's socket BIO may write during connect, read or write. Suppress only
@@ -187,24 +243,18 @@ private:
 };
 }  // namespace
 
-Result<Stream> Stream::connect(std::string host, std::uint16_t port, bool tls, Deadline end) {
-    auto addresses = resolve(host, port, end);
+Result<Stream> Stream::connect(std::string host, std::uint16_t port, bool tls, Deadline end,
+                               const Resolver& resolver) {
+    auto addresses = resolver ? resolver(host, port, end) : resolve(host, port, end);
     if (!addresses) return addresses.error();
-    for (const auto& address : *addresses) {
-        if (Clock::now() >= end) return Error::deadline;
-        auto fd = connect_one(address, end);
-        if (!fd) {
-            if (fd.error() == Error::deadline) return Error::deadline;
-            continue;
-        }
-        Stream stream(std::move(*fd), end);
-        if (tls) {
-            const auto verified = stream.enable_tls(host);
-            if (!verified) return verified.error();
-        }
-        return stream;
+    auto fd = connect_any(*addresses, end);
+    if (!fd) return fd.error();
+    Stream stream(std::move(*fd), end);
+    if (tls) {
+        const auto verified = stream.enable_tls(host);
+        if (!verified) return verified.error();
     }
-    return Error::transport;
+    return stream;
 }
 
 Result<void> Stream::retry_tls(int ssl_error) const {
@@ -254,7 +304,12 @@ Result<void> Stream::write_all(std::string_view bytes) {
                 if (!retry) return retry.error();
             }
         } else {
-            const auto n = ::send(fd_.get(), bytes.data(), bytes.size(), MSG_NOSIGNAL);
+#if defined(__APPLE__)
+            constexpr int send_flags = 0;  // BlockSigpipe holds SIGPIPE for this thread.
+#else
+            constexpr int send_flags = MSG_NOSIGNAL;
+#endif
+            const auto n = ::send(fd_.get(), bytes.data(), bytes.size(), send_flags);
             if (n > 0) bytes.remove_prefix(static_cast<std::size_t>(n));
             else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
                 const auto retry = ready(fd_.get(), POLLOUT, end_);
