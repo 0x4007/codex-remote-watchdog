@@ -11,7 +11,7 @@ After a restart, read this checklist and `git log --oneline` before resuming.
 - [x] Check credential-backend TOML parsing under ASan/UBSan, including invalid bare keys and multiline Unicode values.
 - [x] Port the helper engine, all 17 verbs and keys-only config repair.
 - [x] Compare the offline tests with the Rust oracle.
-- [ ] Verify Linux ARM64 Debug, Release, sanitizers and the changed-path budget.
+- [x] Verify Linux ARM64 Debug, Release, sanitizers and the changed-path budget.
 
 ## Module map
 
@@ -35,6 +35,7 @@ test directories follow their library name under `cpp/src` and `cpp/tests`.
 | | `helper/gateway_ops.rs`, `helper/gateway_ops/diagnostics.rs` | `helper/gateway_ops.hpp`, `helper/diagnostics.hpp` | Ordered upstream, capacity and identity reads with bounded diagnostics, reload reservation and confirmation, bound primary consumer repair and readback. |
 
 The account registry supplies validated profile IDs and discovered paths.
+Its `retired-accounts/<id>` marker withholds a named profile from discovery.
 Only primary participates in the access-sharing vocabulary. The December
 10 entry in `DECISIONS.md` retires Ubiquity. At this revision the October
 14 and October 20 decisions and the Rust import path specify a stable owner,
@@ -60,7 +61,7 @@ A second call returns an empty `changed` array without touching the file.
 On an edited file the writer retains child-table comments, dotted-key
 spacing and multiline string bytes. It keeps existing interleaved
 assignments in source order. Rust's TOML formatter can regroup those
-assignments when it writes a modified document.
+assignments and place a newly materialized table earlier in a modified document.
 
 ## Rust test mapping
 
@@ -110,6 +111,54 @@ retains the Rust function name unless a different name is given.
 | `adopt_genuine_absence_refuses_the_primary_consumer` | `helper/helper_access_test.cpp` |
 | `adopt_present_but_local_hidden_takes_rpc_path` | `helper/helper_access_test.cpp` |
 | `missing_record_presence_does_not_start_or_stop_a_native_owner` | `helper/helper_access_test.cpp` |
+
+## Verification
+
+| Linux ARM64 build | Compiler and standard library | Result |
+| --- | --- | --- |
+| `linux-arm64-debug` | GCC 16.0.1, libstdc++ | 21/21 CTests passed |
+| `linux-arm64-release` | GCC 16.0.1, libstdc++ | 21/21 CTests passed |
+| Debug with ASan and UBSan | Clang 21.1.8, libc++, `-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer` | 21/21 CTests passed |
+
+The three libraries compiled with the repository's warning-as-error flags.
+On Linux, `credentials.foundation` runs 18 doctest cases, `gateway.contracts`
+runs 12, and `helper.verbs` runs 57. All 12 public headers also compiled
+individually with the public include directory.
+
+From `cpp/`, the preset builds used the following commands.
+
+```sh
+set -e
+for preset in linux-arm64-debug linux-arm64-release
+do
+    cmake --preset "$preset"
+    cmake --build "build/$preset" --parallel 2
+    ctest --test-dir "build/$preset" --output-on-failure
+done
+```
+
+The Rust oracle passed 85 focused tests with its target directory at
+`cpp/build-rust/`. The integration targets `amendment_f`, `credentials_ssh`,
+`gateway_contract`, `helper_access`, `helper_baseline`, `helper_probe`,
+`helper_recovery`, `helper_validation_generation` and `recovery_safety`
+ran 70 cases in total.
+The library filters `helper::gateway_ops::tests`, `controller::sharing::wire_contract`,
+`controller::sharing::owner_selection` and
+`platform::tests::real_engines_return_documented_degraded_evidence_without_mutations`
+ran 8, 3, 3 and 1 respectively. The Rust target directory was removed.
+
+Offline differential checks covered 1,468 credential cases. Config repair
+matched pinned `toml_edit` output byte-for-byte for 1,020 generated TOML
+documents. A further 518 interleaved layouts produced the same parsed values
+and 161 of those also matched byte-for-byte. Build-only negative controls
+removed the destination lock, nonregular destination check, retirement check,
+explicit-false preservation, idle pagination check, connected-relay readback,
+cooldown write and gateway service-read check. The corresponding tests failed
+on those modified copies.
+
+The diff from the pinned base changes 60 paths. The largest file is 21,058
+bytes. The sole change outside the owned directories and this phase file is
+the additive `add_subdirectory(src/helper)` in the top-level C++ build.
 
 ## Needed from other phases
 
