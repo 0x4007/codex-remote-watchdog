@@ -1,0 +1,2409 @@
+{
+  "bound-unauthorized": {
+    "accessSharing": "access-only-v1",
+    "authHealthCause": "auth_failed",
+    "capacityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "credentialPolicy": "host-local",
+    "gateway": {
+      "applicable": true,
+      "auth": {
+        "detail": null,
+        "expected": "auth_required",
+        "state": "ok",
+        "status": 401
+      },
+      "detail": null,
+      "fingerprint": null,
+      "jobFailedOrNotRunning": null,
+      "listener": "ok",
+      "plistTrusted": null,
+      "reachable": true,
+      "recoveryEligible": false,
+      "staleDefinition": null,
+      "status": "ok"
+    },
+    "host": "vps",
+    "identityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "ok": false,
+    "op": "cycle",
+    "pool": {
+      "accountCount": 1,
+      "authHealth": {
+        "detail": "gateway account usage returned HTTP 401",
+        "slots": [
+          {
+            "accountIdHash": "55b47e1bd7721b5f",
+            "nativeOwnerCodexHome": "/fixture/.codex",
+            "nativeOwnerKnown": true,
+            "slot": 1,
+            "state": "unauthorized"
+          }
+        ],
+        "state": "auth_failed"
+      },
+      "deadSlots": [],
+      "detail": null,
+      "empty": false,
+      "slots": [
+        {
+          "expired": false,
+          "nativeOwnerCodexHome": "/fixture/.codex",
+          "refreshRecommended": false,
+          "refreshSha256": null,
+          "slot": 1
+        }
+      ],
+      "source": "kv",
+      "state": "ok"
+    },
+    "poolLineage": [],
+    "profiles": [
+      {
+        "accessExpiresMs": 1900000000000,
+        "accessOwner": null,
+        "accountIdHash": "55b47e1bd7721b5f",
+        "authMode": "chatgpt",
+        "exists": true,
+        "hasRefreshToken": true,
+        "lastRefreshMs": 1800000000000,
+        "leafSha256": "124b829c132c964c558b04e5f88825f69ae2860210992b629583db65f1e39d9c",
+        "mode": "600",
+        "profile": "primary",
+        "sha256": "c238211c68c4b8beafd4c0ef2030aa8ab7dd8e51356c3b780cbd7ded3ca88feb",
+        "sizeBytes": 528,
+        "userIdHash": "d13a96877f2e264d"
+      },
+      {
+        "accessExpiresMs": null,
+        "accountIdHash": null,
+        "exists": false,
+        "hasRefreshToken": false,
+        "lastRefreshMs": null,
+        "mode": null,
+        "profile": "pavlovcik",
+        "sha256": null,
+        "sizeBytes": null
+      }
+    ],
+    "report": {
+      "account": {
+        "accountIdHash": null,
+        "planType": null
+      },
+      "appServerVersion": "0.163.0",
+      "catalog": {
+        "activeProvider": "uos",
+        "apiKeyModelDiscovery": null,
+        "configuredModel": "fixture",
+        "configuredModelPresent": true,
+        "detail": null,
+        "modelCount": 1,
+        "providerCatalogUrlIsGateway": null,
+        "providerCatalogUrlSet": false,
+        "status": "ok"
+      },
+      "codexPath": "/fixture/home/.local/bin/codex",
+      "codexVersion": "0.163.0",
+      "daemonCredential": {
+        "credentialMtimeMs": 1796979607911,
+        "daemonStartedMs": null,
+        "stale": false
+      },
+      "detail": null,
+      "initializeMs": 0,
+      "managedCodexVersion": "0.163.0",
+      "rateLimits": {
+        "limitId": null,
+        "primaryUsedPercent": null
+      },
+      "remoteControl": {
+        "environmentId": "present",
+        "status": "connected"
+      },
+      "socketPresent": true,
+      "status": "ok",
+      "threads": {
+        "active": 0,
+        "total": 0
+      }
+    },
+    "validations": [],
+    "verbs": [
+      "inspect",
+      "probe",
+      "cycle",
+      "validate",
+      "validate-all",
+      "refresh-profile",
+      "adopt",
+      "export",
+      "import",
+      "recover",
+      "restart-daemon",
+      "logs",
+      "update",
+      "config-ensure",
+      "gateway-reload",
+      "gateway-pool",
+      "gateway-pool-repair"
+    ]
+  },
+  "daemon-down": {
+    "accessSharing": "access-only-v1",
+    "authHealthCause": "ok",
+    "capacityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "credentialPolicy": "host-local",
+    "gateway": {
+      "applicable": true,
+      "auth": {
+        "detail": null,
+        "expected": "auth_required",
+        "state": "ok",
+        "status": 401
+      },
+      "detail": null,
+      "fingerprint": null,
+      "jobFailedOrNotRunning": null,
+      "listener": "ok",
+      "plistTrusted": null,
+      "reachable": true,
+      "recoveryEligible": false,
+      "staleDefinition": null,
+      "status": "ok"
+    },
+    "host": "vps",
+    "identityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "ok": false,
+    "op": "cycle",
+    "pool": {
+      "accountCount": 1,
+      "authHealth": {
+        "detail": null,
+        "slots": [
+          {
+            "accountIdHash": "55b47e1bd7721b5f",
+            "nativeOwnerCodexHome": null,
+            "nativeOwnerKnown": true,
+            "slot": 1,
+            "state": "available"
+          }
+        ],
+        "state": "ok"
+      },
+      "deadSlots": [],
+      "detail": null,
+      "empty": false,
+      "slots": [
+        {
+          "expired": false,
+          "nativeOwnerCodexHome": null,
+          "refreshRecommended": false,
+          "refreshSha256": null,
+          "slot": 1
+        }
+      ],
+      "source": "kv",
+      "state": "ok"
+    },
+    "poolLineage": [],
+    "profiles": [
+      {
+        "accessExpiresMs": 1900000000000,
+        "accessOwner": null,
+        "accountIdHash": "55b47e1bd7721b5f",
+        "authMode": "chatgpt",
+        "exists": true,
+        "hasRefreshToken": true,
+        "lastRefreshMs": 1800000000000,
+        "leafSha256": "124b829c132c964c558b04e5f88825f69ae2860210992b629583db65f1e39d9c",
+        "mode": "600",
+        "profile": "primary",
+        "sha256": "c238211c68c4b8beafd4c0ef2030aa8ab7dd8e51356c3b780cbd7ded3ca88feb",
+        "sizeBytes": 528,
+        "userIdHash": "d13a96877f2e264d"
+      },
+      {
+        "accessExpiresMs": null,
+        "accountIdHash": null,
+        "exists": false,
+        "hasRefreshToken": false,
+        "lastRefreshMs": null,
+        "mode": null,
+        "profile": "pavlovcik",
+        "sha256": null,
+        "sizeBytes": null
+      }
+    ],
+    "report": {
+      "account": null,
+      "appServerVersion": null,
+      "catalog": null,
+      "codexPath": "/fixture/home/.local/bin/codex",
+      "codexVersion": "0.163.0",
+      "daemonCredential": {
+        "credentialMtimeMs": 1796979607891,
+        "daemonStartedMs": null,
+        "stale": false
+      },
+      "detail": "control socket absent",
+      "initializeMs": null,
+      "managedCodexVersion": "0.163.0",
+      "rateLimits": null,
+      "remoteControl": null,
+      "socketPresent": false,
+      "status": "daemon_down",
+      "threads": null
+    },
+    "validations": [],
+    "verbs": [
+      "inspect",
+      "probe",
+      "cycle",
+      "validate",
+      "validate-all",
+      "refresh-profile",
+      "adopt",
+      "export",
+      "import",
+      "recover",
+      "restart-daemon",
+      "logs",
+      "update",
+      "config-ensure",
+      "gateway-reload",
+      "gateway-pool",
+      "gateway-pool-repair"
+    ]
+  },
+  "deferred-refresh": {
+    "detail": "dormant owner refresh deferred: generation-bound shutdown unavailable",
+    "mode": null,
+    "ok": false,
+    "op": "refresh-profile",
+    "profile": "primary",
+    "result": "deferred"
+  },
+  "empty": {
+    "accessSharing": "access-only-v1",
+    "authHealthCause": "slots_not_fully_verified",
+    "capacityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "credentialPolicy": "host-local",
+    "gateway": {
+      "applicable": true,
+      "auth": {
+        "detail": null,
+        "expected": "auth_required",
+        "state": "ok",
+        "status": 401
+      },
+      "detail": null,
+      "fingerprint": null,
+      "jobFailedOrNotRunning": null,
+      "listener": "ok",
+      "plistTrusted": null,
+      "reachable": true,
+      "recoveryEligible": false,
+      "staleDefinition": null,
+      "status": "ok"
+    },
+    "host": "vps",
+    "identityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "ok": false,
+    "op": "cycle",
+    "pool": {
+      "accountCount": 0,
+      "authHealth": {
+        "detail": "gateway account usage was not fully verified",
+        "slots": [],
+        "state": "unknown"
+      },
+      "deadSlots": [],
+      "detail": "the gateway holds no Codex account",
+      "empty": true,
+      "slots": [],
+      "source": "kv",
+      "state": "dead_slot"
+    },
+    "poolLineage": [],
+    "profiles": [
+      {
+        "accessExpiresMs": 1900000000000,
+        "accessOwner": null,
+        "accountIdHash": "55b47e1bd7721b5f",
+        "authMode": "chatgpt",
+        "exists": true,
+        "hasRefreshToken": true,
+        "lastRefreshMs": 1800000000000,
+        "leafSha256": "124b829c132c964c558b04e5f88825f69ae2860210992b629583db65f1e39d9c",
+        "mode": "600",
+        "profile": "primary",
+        "sha256": "c238211c68c4b8beafd4c0ef2030aa8ab7dd8e51356c3b780cbd7ded3ca88feb",
+        "sizeBytes": 528,
+        "userIdHash": "d13a96877f2e264d"
+      },
+      {
+        "accessExpiresMs": null,
+        "accountIdHash": null,
+        "exists": false,
+        "hasRefreshToken": false,
+        "lastRefreshMs": null,
+        "mode": null,
+        "profile": "pavlovcik",
+        "sha256": null,
+        "sizeBytes": null
+      }
+    ],
+    "report": {
+      "account": {
+        "accountIdHash": null,
+        "planType": null
+      },
+      "appServerVersion": "0.163.0",
+      "catalog": {
+        "activeProvider": "uos",
+        "apiKeyModelDiscovery": null,
+        "configuredModel": "fixture",
+        "configuredModelPresent": true,
+        "detail": null,
+        "modelCount": 1,
+        "providerCatalogUrlIsGateway": null,
+        "providerCatalogUrlSet": false,
+        "status": "ok"
+      },
+      "codexPath": "/fixture/home/.local/bin/codex",
+      "codexVersion": "0.163.0",
+      "daemonCredential": {
+        "credentialMtimeMs": 1796979607892,
+        "daemonStartedMs": null,
+        "stale": false
+      },
+      "detail": null,
+      "initializeMs": 0,
+      "managedCodexVersion": "0.163.0",
+      "rateLimits": {
+        "limitId": null,
+        "primaryUsedPercent": null
+      },
+      "remoteControl": {
+        "environmentId": "present",
+        "status": "connected"
+      },
+      "socketPresent": true,
+      "status": "ok",
+      "threads": {
+        "active": 0,
+        "total": 0
+      }
+    },
+    "validations": [],
+    "verbs": [
+      "inspect",
+      "probe",
+      "cycle",
+      "validate",
+      "validate-all",
+      "refresh-profile",
+      "adopt",
+      "export",
+      "import",
+      "recover",
+      "restart-daemon",
+      "logs",
+      "update",
+      "config-ensure",
+      "gateway-reload",
+      "gateway-pool",
+      "gateway-pool-repair"
+    ]
+  },
+  "expired": {
+    "accessSharing": "access-only-v1",
+    "authHealthCause": "ok",
+    "capacityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "credentialPolicy": "host-local",
+    "gateway": {
+      "applicable": true,
+      "auth": {
+        "detail": null,
+        "expected": "auth_required",
+        "state": "ok",
+        "status": 401
+      },
+      "detail": null,
+      "fingerprint": null,
+      "jobFailedOrNotRunning": null,
+      "listener": "ok",
+      "plistTrusted": null,
+      "reachable": true,
+      "recoveryEligible": false,
+      "staleDefinition": null,
+      "status": "ok"
+    },
+    "host": "vps",
+    "identityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "ok": false,
+    "op": "cycle",
+    "pool": {
+      "accountCount": 1,
+      "authHealth": {
+        "detail": null,
+        "slots": [
+          {
+            "accountIdHash": "55b47e1bd7721b5f",
+            "nativeOwnerCodexHome": null,
+            "nativeOwnerKnown": true,
+            "slot": 1,
+            "state": "available"
+          }
+        ],
+        "state": "ok"
+      },
+      "deadSlots": [
+        1
+      ],
+      "detail": "1 of 1 Codex pool slot(s) hold an expired access token",
+      "empty": false,
+      "slots": [
+        {
+          "expired": true,
+          "nativeOwnerCodexHome": null,
+          "refreshRecommended": true,
+          "refreshSha256": null,
+          "slot": 1
+        }
+      ],
+      "source": "kv",
+      "state": "dead_slot"
+    },
+    "poolLineage": [],
+    "profiles": [
+      {
+        "accessExpiresMs": 1900000000000,
+        "accessOwner": null,
+        "accountIdHash": "55b47e1bd7721b5f",
+        "authMode": "chatgpt",
+        "exists": true,
+        "hasRefreshToken": true,
+        "lastRefreshMs": 1800000000000,
+        "leafSha256": "124b829c132c964c558b04e5f88825f69ae2860210992b629583db65f1e39d9c",
+        "mode": "600",
+        "profile": "primary",
+        "sha256": "c238211c68c4b8beafd4c0ef2030aa8ab7dd8e51356c3b780cbd7ded3ca88feb",
+        "sizeBytes": 528,
+        "userIdHash": "d13a96877f2e264d"
+      },
+      {
+        "accessExpiresMs": null,
+        "accountIdHash": null,
+        "exists": false,
+        "hasRefreshToken": false,
+        "lastRefreshMs": null,
+        "mode": null,
+        "profile": "pavlovcik",
+        "sha256": null,
+        "sizeBytes": null
+      }
+    ],
+    "report": {
+      "account": {
+        "accountIdHash": null,
+        "planType": null
+      },
+      "appServerVersion": "0.163.0",
+      "catalog": {
+        "activeProvider": "uos",
+        "apiKeyModelDiscovery": null,
+        "configuredModel": "fixture",
+        "configuredModelPresent": true,
+        "detail": null,
+        "modelCount": 1,
+        "providerCatalogUrlIsGateway": null,
+        "providerCatalogUrlSet": false,
+        "status": "ok"
+      },
+      "codexPath": "/fixture/home/.local/bin/codex",
+      "codexVersion": "0.163.0",
+      "daemonCredential": {
+        "credentialMtimeMs": 1796979607895,
+        "daemonStartedMs": null,
+        "stale": false
+      },
+      "detail": null,
+      "initializeMs": 0,
+      "managedCodexVersion": "0.163.0",
+      "rateLimits": {
+        "limitId": null,
+        "primaryUsedPercent": null
+      },
+      "remoteControl": {
+        "environmentId": "present",
+        "status": "connected"
+      },
+      "socketPresent": true,
+      "status": "ok",
+      "threads": {
+        "active": 0,
+        "total": 0
+      }
+    },
+    "validations": [],
+    "verbs": [
+      "inspect",
+      "probe",
+      "cycle",
+      "validate",
+      "validate-all",
+      "refresh-profile",
+      "adopt",
+      "export",
+      "import",
+      "recover",
+      "restart-daemon",
+      "logs",
+      "update",
+      "config-ensure",
+      "gateway-reload",
+      "gateway-pool",
+      "gateway-pool-repair"
+    ]
+  },
+  "external-unauthorized": {
+    "accessSharing": "access-only-v1",
+    "authHealthCause": "auth_failed",
+    "capacityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "credentialPolicy": "host-local",
+    "gateway": {
+      "applicable": true,
+      "auth": {
+        "detail": null,
+        "expected": "auth_required",
+        "state": "ok",
+        "status": 401
+      },
+      "detail": null,
+      "fingerprint": null,
+      "jobFailedOrNotRunning": null,
+      "listener": "ok",
+      "plistTrusted": null,
+      "reachable": true,
+      "recoveryEligible": false,
+      "staleDefinition": null,
+      "status": "ok"
+    },
+    "host": "vps",
+    "identityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "ok": false,
+    "op": "cycle",
+    "pool": {
+      "accountCount": 1,
+      "authHealth": {
+        "detail": "gateway account usage returned HTTP 401",
+        "slots": [
+          {
+            "accountIdHash": "55b47e1bd7721b5f",
+            "nativeOwnerCodexHome": null,
+            "nativeOwnerKnown": true,
+            "slot": 1,
+            "state": "unauthorized"
+          }
+        ],
+        "state": "auth_failed"
+      },
+      "deadSlots": [],
+      "detail": null,
+      "empty": false,
+      "slots": [
+        {
+          "expired": false,
+          "nativeOwnerCodexHome": null,
+          "refreshRecommended": false,
+          "refreshSha256": null,
+          "slot": 1
+        }
+      ],
+      "source": "kv",
+      "state": "ok"
+    },
+    "poolLineage": [],
+    "profiles": [
+      {
+        "accessExpiresMs": 1900000000000,
+        "accessOwner": null,
+        "accountIdHash": "55b47e1bd7721b5f",
+        "authMode": "chatgptAuthTokens",
+        "exists": true,
+        "hasRefreshToken": false,
+        "lastRefreshMs": 1800000000000,
+        "leafSha256": null,
+        "mode": "600",
+        "profile": "primary",
+        "sha256": "93c273524b3827393c2b920ef5891b49c0c7f96ac40056da1feb8a35ddffe72e",
+        "sizeBytes": 520,
+        "userIdHash": "d13a96877f2e264d"
+      },
+      {
+        "accessExpiresMs": null,
+        "accountIdHash": null,
+        "exists": false,
+        "hasRefreshToken": false,
+        "lastRefreshMs": null,
+        "mode": null,
+        "profile": "pavlovcik",
+        "sha256": null,
+        "sizeBytes": null
+      }
+    ],
+    "report": {
+      "account": {
+        "accountIdHash": null,
+        "planType": null
+      },
+      "appServerVersion": "0.163.0",
+      "catalog": {
+        "activeProvider": "uos",
+        "apiKeyModelDiscovery": null,
+        "configuredModel": "fixture",
+        "configuredModelPresent": true,
+        "detail": null,
+        "modelCount": 1,
+        "providerCatalogUrlIsGateway": null,
+        "providerCatalogUrlSet": false,
+        "status": "ok"
+      },
+      "codexPath": "/fixture/home/.local/bin/codex",
+      "codexVersion": "0.163.0",
+      "daemonCredential": {
+        "credentialMtimeMs": 1796979607916,
+        "daemonStartedMs": null,
+        "stale": false
+      },
+      "detail": null,
+      "initializeMs": 0,
+      "managedCodexVersion": "0.163.0",
+      "rateLimits": {
+        "limitId": null,
+        "primaryUsedPercent": null
+      },
+      "remoteControl": {
+        "environmentId": "present",
+        "status": "connected"
+      },
+      "socketPresent": true,
+      "status": "ok",
+      "threads": {
+        "active": 0,
+        "total": 0
+      }
+    },
+    "validations": [],
+    "verbs": [
+      "inspect",
+      "probe",
+      "cycle",
+      "validate",
+      "validate-all",
+      "refresh-profile",
+      "adopt",
+      "export",
+      "import",
+      "recover",
+      "restart-daemon",
+      "logs",
+      "update",
+      "config-ensure",
+      "gateway-reload",
+      "gateway-pool",
+      "gateway-pool-repair"
+    ]
+  },
+  "healthy": {
+    "accessSharing": "access-only-v1",
+    "authHealthCause": "ok",
+    "capacityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "credentialPolicy": "host-local",
+    "gateway": {
+      "applicable": true,
+      "auth": {
+        "detail": null,
+        "expected": "auth_required",
+        "state": "ok",
+        "status": 401
+      },
+      "detail": null,
+      "fingerprint": null,
+      "jobFailedOrNotRunning": null,
+      "listener": "ok",
+      "plistTrusted": null,
+      "reachable": true,
+      "recoveryEligible": false,
+      "staleDefinition": null,
+      "status": "ok"
+    },
+    "host": "vps",
+    "identityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "ok": true,
+    "op": "cycle",
+    "pool": {
+      "accountCount": 1,
+      "authHealth": {
+        "detail": null,
+        "slots": [
+          {
+            "accountIdHash": "55b47e1bd7721b5f",
+            "nativeOwnerCodexHome": null,
+            "nativeOwnerKnown": true,
+            "slot": 1,
+            "state": "available"
+          }
+        ],
+        "state": "ok"
+      },
+      "deadSlots": [],
+      "detail": null,
+      "empty": false,
+      "slots": [
+        {
+          "expired": false,
+          "nativeOwnerCodexHome": null,
+          "refreshRecommended": false,
+          "refreshSha256": null,
+          "slot": 1
+        }
+      ],
+      "source": "kv",
+      "state": "ok"
+    },
+    "poolLineage": [],
+    "profiles": [
+      {
+        "accessExpiresMs": 1900000000000,
+        "accessOwner": null,
+        "accountIdHash": "55b47e1bd7721b5f",
+        "authMode": "chatgpt",
+        "exists": true,
+        "hasRefreshToken": true,
+        "lastRefreshMs": 1800000000000,
+        "leafSha256": "124b829c132c964c558b04e5f88825f69ae2860210992b629583db65f1e39d9c",
+        "mode": "600",
+        "profile": "primary",
+        "sha256": "c238211c68c4b8beafd4c0ef2030aa8ab7dd8e51356c3b780cbd7ded3ca88feb",
+        "sizeBytes": 528,
+        "userIdHash": "d13a96877f2e264d"
+      },
+      {
+        "accessExpiresMs": null,
+        "accountIdHash": null,
+        "exists": false,
+        "hasRefreshToken": false,
+        "lastRefreshMs": null,
+        "mode": null,
+        "profile": "pavlovcik",
+        "sha256": null,
+        "sizeBytes": null
+      }
+    ],
+    "report": {
+      "account": {
+        "accountIdHash": null,
+        "planType": null
+      },
+      "appServerVersion": "0.163.0",
+      "catalog": {
+        "activeProvider": "uos",
+        "apiKeyModelDiscovery": null,
+        "configuredModel": "fixture",
+        "configuredModelPresent": true,
+        "detail": null,
+        "modelCount": 1,
+        "providerCatalogUrlIsGateway": null,
+        "providerCatalogUrlSet": false,
+        "status": "ok"
+      },
+      "codexPath": "/fixture/home/.local/bin/codex",
+      "codexVersion": "0.163.0",
+      "daemonCredential": {
+        "credentialMtimeMs": 1796979607888,
+        "daemonStartedMs": null,
+        "stale": false
+      },
+      "detail": null,
+      "initializeMs": 0,
+      "managedCodexVersion": "0.163.0",
+      "rateLimits": {
+        "limitId": null,
+        "primaryUsedPercent": null
+      },
+      "remoteControl": {
+        "environmentId": "present",
+        "status": "connected"
+      },
+      "socketPresent": true,
+      "status": "ok",
+      "threads": {
+        "active": 0,
+        "total": 0
+      }
+    },
+    "validations": [],
+    "verbs": [
+      "inspect",
+      "probe",
+      "cycle",
+      "validate",
+      "validate-all",
+      "refresh-profile",
+      "adopt",
+      "export",
+      "import",
+      "recover",
+      "restart-daemon",
+      "logs",
+      "update",
+      "config-ensure",
+      "gateway-reload",
+      "gateway-pool",
+      "gateway-pool-repair"
+    ]
+  },
+  "independent-unauthorized": {
+    "accessSharing": "access-only-v1",
+    "authHealthCause": "auth_failed",
+    "capacityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "credentialPolicy": "host-local",
+    "gateway": {
+      "applicable": true,
+      "auth": {
+        "detail": null,
+        "expected": "auth_required",
+        "state": "ok",
+        "status": 401
+      },
+      "detail": null,
+      "fingerprint": null,
+      "jobFailedOrNotRunning": null,
+      "listener": "ok",
+      "plistTrusted": null,
+      "reachable": true,
+      "recoveryEligible": false,
+      "staleDefinition": null,
+      "status": "ok"
+    },
+    "host": "vps",
+    "identityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "ok": false,
+    "op": "cycle",
+    "pool": {
+      "accountCount": 1,
+      "authHealth": {
+        "detail": "gateway account usage returned HTTP 401",
+        "slots": [
+          {
+            "accountIdHash": "3fc42b90a57907b3",
+            "nativeOwnerCodexHome": null,
+            "nativeOwnerKnown": true,
+            "slot": 1,
+            "state": "unauthorized"
+          }
+        ],
+        "state": "auth_failed"
+      },
+      "deadSlots": [],
+      "detail": null,
+      "empty": false,
+      "slots": [
+        {
+          "expired": false,
+          "nativeOwnerCodexHome": null,
+          "refreshRecommended": false,
+          "refreshSha256": null,
+          "slot": 1
+        }
+      ],
+      "source": "kv",
+      "state": "ok"
+    },
+    "poolLineage": [],
+    "profiles": [
+      {
+        "accessExpiresMs": 1900000000000,
+        "accessOwner": null,
+        "accountIdHash": "55b47e1bd7721b5f",
+        "authMode": "chatgpt",
+        "exists": true,
+        "hasRefreshToken": true,
+        "lastRefreshMs": 1800000000000,
+        "leafSha256": "124b829c132c964c558b04e5f88825f69ae2860210992b629583db65f1e39d9c",
+        "mode": "600",
+        "profile": "primary",
+        "sha256": "c238211c68c4b8beafd4c0ef2030aa8ab7dd8e51356c3b780cbd7ded3ca88feb",
+        "sizeBytes": 528,
+        "userIdHash": "d13a96877f2e264d"
+      },
+      {
+        "accessExpiresMs": null,
+        "accountIdHash": null,
+        "exists": false,
+        "hasRefreshToken": false,
+        "lastRefreshMs": null,
+        "mode": null,
+        "profile": "pavlovcik",
+        "sha256": null,
+        "sizeBytes": null
+      }
+    ],
+    "report": {
+      "account": {
+        "accountIdHash": null,
+        "planType": null
+      },
+      "appServerVersion": "0.163.0",
+      "catalog": {
+        "activeProvider": "uos",
+        "apiKeyModelDiscovery": null,
+        "configuredModel": "fixture",
+        "configuredModelPresent": true,
+        "detail": null,
+        "modelCount": 1,
+        "providerCatalogUrlIsGateway": null,
+        "providerCatalogUrlSet": false,
+        "status": "ok"
+      },
+      "codexPath": "/fixture/home/.local/bin/codex",
+      "codexVersion": "0.163.0",
+      "daemonCredential": {
+        "credentialMtimeMs": 1796979607908,
+        "daemonStartedMs": null,
+        "stale": false
+      },
+      "detail": null,
+      "initializeMs": 0,
+      "managedCodexVersion": "0.163.0",
+      "rateLimits": {
+        "limitId": null,
+        "primaryUsedPercent": null
+      },
+      "remoteControl": {
+        "environmentId": "present",
+        "status": "connected"
+      },
+      "socketPresent": true,
+      "status": "ok",
+      "threads": {
+        "active": 0,
+        "total": 0
+      }
+    },
+    "validations": [],
+    "verbs": [
+      "inspect",
+      "probe",
+      "cycle",
+      "validate",
+      "validate-all",
+      "refresh-profile",
+      "adopt",
+      "export",
+      "import",
+      "recover",
+      "restart-daemon",
+      "logs",
+      "update",
+      "config-ensure",
+      "gateway-reload",
+      "gateway-pool",
+      "gateway-pool-repair"
+    ]
+  },
+  "independent": {
+    "accessSharing": "access-only-v1",
+    "authHealthCause": "ok",
+    "capacityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "credentialPolicy": "host-local",
+    "gateway": {
+      "applicable": true,
+      "auth": {
+        "detail": null,
+        "expected": "auth_required",
+        "state": "ok",
+        "status": 401
+      },
+      "detail": null,
+      "fingerprint": null,
+      "jobFailedOrNotRunning": null,
+      "listener": "ok",
+      "plistTrusted": null,
+      "reachable": true,
+      "recoveryEligible": false,
+      "staleDefinition": null,
+      "status": "ok"
+    },
+    "host": "vps",
+    "identityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "ok": true,
+    "op": "cycle",
+    "pool": {
+      "accountCount": 1,
+      "authHealth": {
+        "detail": null,
+        "slots": [
+          {
+            "accountIdHash": "3fc42b90a57907b3",
+            "nativeOwnerCodexHome": null,
+            "nativeOwnerKnown": true,
+            "slot": 1,
+            "state": "available"
+          }
+        ],
+        "state": "ok"
+      },
+      "deadSlots": [],
+      "detail": null,
+      "empty": false,
+      "slots": [
+        {
+          "expired": false,
+          "nativeOwnerCodexHome": null,
+          "refreshRecommended": false,
+          "refreshSha256": null,
+          "slot": 1
+        }
+      ],
+      "source": "kv",
+      "state": "ok"
+    },
+    "poolLineage": [],
+    "profiles": [
+      {
+        "accessExpiresMs": 1900000000000,
+        "accessOwner": null,
+        "accountIdHash": "55b47e1bd7721b5f",
+        "authMode": "chatgpt",
+        "exists": true,
+        "hasRefreshToken": true,
+        "lastRefreshMs": 1800000000000,
+        "leafSha256": "124b829c132c964c558b04e5f88825f69ae2860210992b629583db65f1e39d9c",
+        "mode": "600",
+        "profile": "primary",
+        "sha256": "c238211c68c4b8beafd4c0ef2030aa8ab7dd8e51356c3b780cbd7ded3ca88feb",
+        "sizeBytes": 528,
+        "userIdHash": "d13a96877f2e264d"
+      },
+      {
+        "accessExpiresMs": null,
+        "accountIdHash": null,
+        "exists": false,
+        "hasRefreshToken": false,
+        "lastRefreshMs": null,
+        "mode": null,
+        "profile": "pavlovcik",
+        "sha256": null,
+        "sizeBytes": null
+      }
+    ],
+    "report": {
+      "account": {
+        "accountIdHash": null,
+        "planType": null
+      },
+      "appServerVersion": "0.163.0",
+      "catalog": {
+        "activeProvider": "uos",
+        "apiKeyModelDiscovery": null,
+        "configuredModel": "fixture",
+        "configuredModelPresent": true,
+        "detail": null,
+        "modelCount": 1,
+        "providerCatalogUrlIsGateway": null,
+        "providerCatalogUrlSet": false,
+        "status": "ok"
+      },
+      "codexPath": "/fixture/home/.local/bin/codex",
+      "codexVersion": "0.163.0",
+      "daemonCredential": {
+        "credentialMtimeMs": 1796979607906,
+        "daemonStartedMs": null,
+        "stale": false
+      },
+      "detail": null,
+      "initializeMs": 0,
+      "managedCodexVersion": "0.163.0",
+      "rateLimits": {
+        "limitId": null,
+        "primaryUsedPercent": null
+      },
+      "remoteControl": {
+        "environmentId": "present",
+        "status": "connected"
+      },
+      "socketPresent": true,
+      "status": "ok",
+      "threads": {
+        "active": 0,
+        "total": 0
+      }
+    },
+    "validations": [],
+    "verbs": [
+      "inspect",
+      "probe",
+      "cycle",
+      "validate",
+      "validate-all",
+      "refresh-profile",
+      "adopt",
+      "export",
+      "import",
+      "recover",
+      "restart-daemon",
+      "logs",
+      "update",
+      "config-ensure",
+      "gateway-reload",
+      "gateway-pool",
+      "gateway-pool-repair"
+    ]
+  },
+  "managed-updated": {
+    "accessSharing": "access-only-v1",
+    "authHealthCause": "ok",
+    "capacityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "credentialPolicy": "host-local",
+    "gateway": {
+      "applicable": true,
+      "auth": {
+        "detail": null,
+        "expected": "auth_required",
+        "state": "ok",
+        "status": 401
+      },
+      "detail": null,
+      "fingerprint": null,
+      "jobFailedOrNotRunning": null,
+      "listener": "ok",
+      "plistTrusted": null,
+      "reachable": true,
+      "recoveryEligible": false,
+      "staleDefinition": null,
+      "status": "ok"
+    },
+    "host": "vps",
+    "identityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "ok": true,
+    "op": "cycle",
+    "pool": {
+      "accountCount": 1,
+      "authHealth": {
+        "detail": null,
+        "slots": [
+          {
+            "accountIdHash": "55b47e1bd7721b5f",
+            "nativeOwnerCodexHome": null,
+            "nativeOwnerKnown": true,
+            "slot": 1,
+            "state": "available"
+          }
+        ],
+        "state": "ok"
+      },
+      "deadSlots": [],
+      "detail": null,
+      "empty": false,
+      "slots": [
+        {
+          "expired": false,
+          "nativeOwnerCodexHome": null,
+          "refreshRecommended": false,
+          "refreshSha256": null,
+          "slot": 1
+        }
+      ],
+      "source": "kv",
+      "state": "ok"
+    },
+    "poolLineage": [],
+    "profiles": [
+      {
+        "accessExpiresMs": 1900000000000,
+        "accessOwner": null,
+        "accountIdHash": "55b47e1bd7721b5f",
+        "authMode": "chatgpt",
+        "exists": true,
+        "hasRefreshToken": true,
+        "lastRefreshMs": 1800000000000,
+        "leafSha256": "124b829c132c964c558b04e5f88825f69ae2860210992b629583db65f1e39d9c",
+        "mode": "600",
+        "profile": "primary",
+        "sha256": "c238211c68c4b8beafd4c0ef2030aa8ab7dd8e51356c3b780cbd7ded3ca88feb",
+        "sizeBytes": 528,
+        "userIdHash": "d13a96877f2e264d"
+      },
+      {
+        "accessExpiresMs": null,
+        "accountIdHash": null,
+        "exists": false,
+        "hasRefreshToken": false,
+        "lastRefreshMs": null,
+        "mode": null,
+        "profile": "pavlovcik",
+        "sha256": null,
+        "sizeBytes": null
+      }
+    ],
+    "report": {
+      "account": {
+        "accountIdHash": null,
+        "planType": null
+      },
+      "appServerVersion": "0.163.0",
+      "catalog": {
+        "activeProvider": "uos",
+        "apiKeyModelDiscovery": null,
+        "configuredModel": "fixture",
+        "configuredModelPresent": true,
+        "detail": null,
+        "modelCount": 1,
+        "providerCatalogUrlIsGateway": null,
+        "providerCatalogUrlSet": false,
+        "status": "ok"
+      },
+      "codexPath": "/fixture/home/.local/bin/codex",
+      "codexVersion": "0.163.0",
+      "daemonCredential": {
+        "credentialMtimeMs": 1796979607921,
+        "daemonStartedMs": null,
+        "stale": false
+      },
+      "detail": null,
+      "initializeMs": 0,
+      "managedCodexVersion": "0.164.0",
+      "rateLimits": {
+        "limitId": null,
+        "primaryUsedPercent": null
+      },
+      "remoteControl": {
+        "environmentId": "present",
+        "status": "connected"
+      },
+      "socketPresent": true,
+      "status": "ok",
+      "threads": {
+        "active": 0,
+        "total": 0
+      }
+    },
+    "validations": [],
+    "verbs": [
+      "inspect",
+      "probe",
+      "cycle",
+      "validate",
+      "validate-all",
+      "refresh-profile",
+      "adopt",
+      "export",
+      "import",
+      "recover",
+      "restart-daemon",
+      "logs",
+      "update",
+      "config-ensure",
+      "gateway-reload",
+      "gateway-pool",
+      "gateway-pool-repair"
+    ]
+  },
+  "probe-current": {
+    "host": "vps",
+    "ok": true,
+    "op": "probe",
+    "report": {
+      "account": {
+        "accountIdHash": null,
+        "planType": null
+      },
+      "appServerVersion": "0.163.0",
+      "catalog": {
+        "activeProvider": "uos",
+        "apiKeyModelDiscovery": null,
+        "configuredModel": "fixture",
+        "configuredModelPresent": true,
+        "detail": null,
+        "modelCount": 1,
+        "providerCatalogUrlIsGateway": null,
+        "providerCatalogUrlSet": false,
+        "status": "ok"
+      },
+      "codexPath": "/fixture/home/.local/bin/codex",
+      "codexVersion": "0.163.0",
+      "daemonCredential": {
+        "credentialMtimeMs": 1796979607931,
+        "daemonStartedMs": null,
+        "stale": false
+      },
+      "detail": null,
+      "initializeMs": 0,
+      "managedCodexVersion": "0.163.0",
+      "rateLimits": {
+        "limitId": null,
+        "primaryUsedPercent": null
+      },
+      "remoteControl": {
+        "environmentId": "present",
+        "status": "connected"
+      },
+      "socketPresent": true,
+      "status": "ok",
+      "threads": {
+        "active": 0,
+        "total": 0
+      }
+    }
+  },
+  "probe-no-managed": {
+    "host": "vps",
+    "ok": true,
+    "op": "probe",
+    "report": {
+      "account": {
+        "accountIdHash": null,
+        "planType": null
+      },
+      "appServerVersion": "0.163.0",
+      "catalog": {
+        "activeProvider": "uos",
+        "apiKeyModelDiscovery": null,
+        "configuredModel": "fixture",
+        "configuredModelPresent": true,
+        "detail": null,
+        "modelCount": 1,
+        "providerCatalogUrlIsGateway": null,
+        "providerCatalogUrlSet": false,
+        "status": "ok"
+      },
+      "codexPath": "/fixture/home/.local/bin/codex",
+      "codexVersion": "0.163.0",
+      "daemonCredential": {
+        "credentialMtimeMs": 1796979607927,
+        "daemonStartedMs": null,
+        "stale": false
+      },
+      "detail": null,
+      "initializeMs": 0,
+      "managedCodexVersion": null,
+      "rateLimits": {
+        "limitId": null,
+        "primaryUsedPercent": null
+      },
+      "remoteControl": {
+        "environmentId": "present",
+        "status": "connected"
+      },
+      "socketPresent": true,
+      "status": "ok",
+      "threads": {
+        "active": 0,
+        "total": 0
+      }
+    }
+  },
+  "probe-prerelease": {
+    "host": "vps",
+    "ok": true,
+    "op": "probe",
+    "report": {
+      "account": {
+        "accountIdHash": null,
+        "planType": null
+      },
+      "appServerVersion": "0.163.0",
+      "catalog": {
+        "activeProvider": "uos",
+        "apiKeyModelDiscovery": null,
+        "configuredModel": "fixture",
+        "configuredModelPresent": true,
+        "detail": null,
+        "modelCount": 1,
+        "providerCatalogUrlIsGateway": null,
+        "providerCatalogUrlSet": false,
+        "status": "ok"
+      },
+      "codexPath": "/fixture/home/.local/bin/codex",
+      "codexVersion": "0.163.0",
+      "daemonCredential": {
+        "credentialMtimeMs": 1796979607929,
+        "daemonStartedMs": null,
+        "stale": false
+      },
+      "detail": null,
+      "initializeMs": 0,
+      "managedCodexVersion": "0.164.0-alpha.1",
+      "rateLimits": {
+        "limitId": null,
+        "primaryUsedPercent": null
+      },
+      "remoteControl": {
+        "environmentId": "present",
+        "status": "connected"
+      },
+      "socketPresent": true,
+      "status": "ok",
+      "threads": {
+        "active": 0,
+        "total": 0
+      }
+    }
+  },
+  "probe-stale": {
+    "host": "vps",
+    "ok": true,
+    "op": "probe",
+    "report": {
+      "account": {
+        "accountIdHash": null,
+        "planType": null
+      },
+      "appServerVersion": "0.163.0",
+      "catalog": {
+        "activeProvider": "uos",
+        "apiKeyModelDiscovery": null,
+        "configuredModel": "fixture",
+        "configuredModelPresent": true,
+        "detail": null,
+        "modelCount": 1,
+        "providerCatalogUrlIsGateway": null,
+        "providerCatalogUrlSet": false,
+        "status": "ok"
+      },
+      "codexPath": "/fixture/home/.local/bin/codex",
+      "codexVersion": "0.163.0",
+      "daemonCredential": {
+        "credentialMtimeMs": 1796979607924,
+        "daemonStartedMs": null,
+        "stale": false
+      },
+      "detail": null,
+      "initializeMs": 0,
+      "managedCodexVersion": "0.164.0",
+      "rateLimits": {
+        "limitId": null,
+        "primaryUsedPercent": null
+      },
+      "remoteControl": {
+        "environmentId": "present",
+        "status": "connected"
+      },
+      "socketPresent": true,
+      "status": "ok",
+      "threads": {
+        "active": 0,
+        "total": 0
+      }
+    }
+  },
+  "probe-updated": {
+    "host": "vps",
+    "ok": true,
+    "op": "probe",
+    "report": {
+      "account": {
+        "accountIdHash": null,
+        "planType": null
+      },
+      "appServerVersion": "0.164.0",
+      "catalog": {
+        "activeProvider": "uos",
+        "apiKeyModelDiscovery": null,
+        "configuredModel": "fixture",
+        "configuredModelPresent": true,
+        "detail": null,
+        "modelCount": 1,
+        "providerCatalogUrlIsGateway": null,
+        "providerCatalogUrlSet": false,
+        "status": "ok"
+      },
+      "codexPath": "/fixture/home/.local/bin/codex",
+      "codexVersion": "0.163.0",
+      "daemonCredential": {
+        "credentialMtimeMs": 1796979607926,
+        "daemonStartedMs": null,
+        "stale": false
+      },
+      "detail": null,
+      "initializeMs": 0,
+      "managedCodexVersion": "0.164.0",
+      "rateLimits": {
+        "limitId": null,
+        "primaryUsedPercent": null
+      },
+      "remoteControl": {
+        "environmentId": "present",
+        "status": "connected"
+      },
+      "socketPresent": true,
+      "status": "ok",
+      "threads": {
+        "active": 0,
+        "total": 0
+      }
+    }
+  },
+  "stale-unauthorized": {
+    "accessSharing": "access-only-v1",
+    "authHealthCause": "capacity_not_fresh",
+    "capacityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "credentialPolicy": "host-local",
+    "gateway": {
+      "applicable": true,
+      "auth": {
+        "detail": null,
+        "expected": "auth_required",
+        "state": "ok",
+        "status": 401
+      },
+      "detail": null,
+      "fingerprint": null,
+      "jobFailedOrNotRunning": null,
+      "listener": "ok",
+      "plistTrusted": null,
+      "reachable": true,
+      "recoveryEligible": false,
+      "staleDefinition": null,
+      "status": "ok"
+    },
+    "host": "vps",
+    "identityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "ok": false,
+    "op": "cycle",
+    "pool": {
+      "accountCount": 1,
+      "authHealth": {
+        "detail": "gateway account capacity snapshot was not fresh",
+        "slots": [],
+        "state": "unknown"
+      },
+      "deadSlots": [],
+      "detail": null,
+      "empty": false,
+      "slots": [
+        {
+          "expired": false,
+          "nativeOwnerCodexHome": null,
+          "refreshRecommended": false,
+          "refreshSha256": null,
+          "slot": 1
+        }
+      ],
+      "source": "kv",
+      "state": "ok"
+    },
+    "poolLineage": [],
+    "profiles": [
+      {
+        "accessExpiresMs": 1900000000000,
+        "accessOwner": null,
+        "accountIdHash": "55b47e1bd7721b5f",
+        "authMode": "chatgpt",
+        "exists": true,
+        "hasRefreshToken": true,
+        "lastRefreshMs": 1800000000000,
+        "leafSha256": "124b829c132c964c558b04e5f88825f69ae2860210992b629583db65f1e39d9c",
+        "mode": "600",
+        "profile": "primary",
+        "sha256": "c238211c68c4b8beafd4c0ef2030aa8ab7dd8e51356c3b780cbd7ded3ca88feb",
+        "sizeBytes": 528,
+        "userIdHash": "d13a96877f2e264d"
+      },
+      {
+        "accessExpiresMs": null,
+        "accountIdHash": null,
+        "exists": false,
+        "hasRefreshToken": false,
+        "lastRefreshMs": null,
+        "mode": null,
+        "profile": "pavlovcik",
+        "sha256": null,
+        "sizeBytes": null
+      }
+    ],
+    "report": {
+      "account": {
+        "accountIdHash": null,
+        "planType": null
+      },
+      "appServerVersion": "0.163.0",
+      "catalog": {
+        "activeProvider": "uos",
+        "apiKeyModelDiscovery": null,
+        "configuredModel": "fixture",
+        "configuredModelPresent": true,
+        "detail": null,
+        "modelCount": 1,
+        "providerCatalogUrlIsGateway": null,
+        "providerCatalogUrlSet": false,
+        "status": "ok"
+      },
+      "codexPath": "/fixture/home/.local/bin/codex",
+      "codexVersion": "0.163.0",
+      "daemonCredential": {
+        "credentialMtimeMs": 1796979607919,
+        "daemonStartedMs": null,
+        "stale": false
+      },
+      "detail": null,
+      "initializeMs": 0,
+      "managedCodexVersion": "0.163.0",
+      "rateLimits": {
+        "limitId": null,
+        "primaryUsedPercent": null
+      },
+      "remoteControl": {
+        "environmentId": "present",
+        "status": "connected"
+      },
+      "socketPresent": true,
+      "status": "ok",
+      "threads": {
+        "active": 0,
+        "total": 0
+      }
+    },
+    "validations": [],
+    "verbs": [
+      "inspect",
+      "probe",
+      "cycle",
+      "validate",
+      "validate-all",
+      "refresh-profile",
+      "adopt",
+      "export",
+      "import",
+      "recover",
+      "restart-daemon",
+      "logs",
+      "update",
+      "config-ensure",
+      "gateway-reload",
+      "gateway-pool",
+      "gateway-pool-repair"
+    ]
+  },
+  "unknown-owner": {
+    "accessSharing": "access-only-v1",
+    "authHealthCause": "auth_failed",
+    "capacityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "credentialPolicy": "host-local",
+    "gateway": {
+      "applicable": true,
+      "auth": {
+        "detail": null,
+        "expected": "auth_required",
+        "state": "ok",
+        "status": 401
+      },
+      "detail": null,
+      "fingerprint": null,
+      "jobFailedOrNotRunning": null,
+      "listener": "ok",
+      "plistTrusted": null,
+      "reachable": true,
+      "recoveryEligible": false,
+      "staleDefinition": null,
+      "status": "ok"
+    },
+    "host": "vps",
+    "identityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "ok": false,
+    "op": "cycle",
+    "pool": {
+      "accountCount": 1,
+      "authHealth": {
+        "detail": "gateway account usage returned HTTP 401",
+        "slots": [
+          {
+            "accountIdHash": "55b47e1bd7721b5f",
+            "nativeOwnerCodexHome": null,
+            "nativeOwnerKnown": false,
+            "slot": 1,
+            "state": "unauthorized"
+          }
+        ],
+        "state": "auth_failed"
+      },
+      "deadSlots": [],
+      "detail": null,
+      "empty": false,
+      "slots": [
+        {
+          "expired": false,
+          "nativeOwnerCodexHome": null,
+          "refreshRecommended": false,
+          "refreshSha256": null,
+          "slot": 1
+        }
+      ],
+      "source": "kv",
+      "state": "ok"
+    },
+    "poolLineage": [],
+    "profiles": [
+      {
+        "accessExpiresMs": 1900000000000,
+        "accessOwner": null,
+        "accountIdHash": "55b47e1bd7721b5f",
+        "authMode": "chatgpt",
+        "exists": true,
+        "hasRefreshToken": true,
+        "lastRefreshMs": 1800000000000,
+        "leafSha256": "124b829c132c964c558b04e5f88825f69ae2860210992b629583db65f1e39d9c",
+        "mode": "600",
+        "profile": "primary",
+        "sha256": "c238211c68c4b8beafd4c0ef2030aa8ab7dd8e51356c3b780cbd7ded3ca88feb",
+        "sizeBytes": 528,
+        "userIdHash": "d13a96877f2e264d"
+      },
+      {
+        "accessExpiresMs": null,
+        "accountIdHash": null,
+        "exists": false,
+        "hasRefreshToken": false,
+        "lastRefreshMs": null,
+        "mode": null,
+        "profile": "pavlovcik",
+        "sha256": null,
+        "sizeBytes": null
+      }
+    ],
+    "report": {
+      "account": {
+        "accountIdHash": null,
+        "planType": null
+      },
+      "appServerVersion": "0.163.0",
+      "catalog": {
+        "activeProvider": "uos",
+        "apiKeyModelDiscovery": null,
+        "configuredModel": "fixture",
+        "configuredModelPresent": true,
+        "detail": null,
+        "modelCount": 1,
+        "providerCatalogUrlIsGateway": null,
+        "providerCatalogUrlSet": false,
+        "status": "ok"
+      },
+      "codexPath": "/fixture/home/.local/bin/codex",
+      "codexVersion": "0.163.0",
+      "daemonCredential": {
+        "credentialMtimeMs": 1796979607914,
+        "daemonStartedMs": null,
+        "stale": false
+      },
+      "detail": null,
+      "initializeMs": 0,
+      "managedCodexVersion": "0.163.0",
+      "rateLimits": {
+        "limitId": null,
+        "primaryUsedPercent": null
+      },
+      "remoteControl": {
+        "environmentId": "present",
+        "status": "connected"
+      },
+      "socketPresent": true,
+      "status": "ok",
+      "threads": {
+        "active": 0,
+        "total": 0
+      }
+    },
+    "validations": [],
+    "verbs": [
+      "inspect",
+      "probe",
+      "cycle",
+      "validate",
+      "validate-all",
+      "refresh-profile",
+      "adopt",
+      "export",
+      "import",
+      "recover",
+      "restart-daemon",
+      "logs",
+      "update",
+      "config-ensure",
+      "gateway-reload",
+      "gateway-pool",
+      "gateway-pool-repair"
+    ]
+  },
+  "unknown": {
+    "accessSharing": "access-only-v1",
+    "authHealthCause": "capacity_not_fresh",
+    "capacityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "credentialPolicy": "host-local",
+    "gateway": {
+      "applicable": true,
+      "auth": {
+        "detail": null,
+        "expected": "auth_required",
+        "state": "ok",
+        "status": 401
+      },
+      "detail": null,
+      "fingerprint": null,
+      "jobFailedOrNotRunning": null,
+      "listener": "ok",
+      "plistTrusted": null,
+      "reachable": true,
+      "recoveryEligible": false,
+      "staleDefinition": null,
+      "status": "ok"
+    },
+    "host": "vps",
+    "identityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "ok": false,
+    "op": "cycle",
+    "pool": {
+      "accountCount": 1,
+      "authHealth": {
+        "detail": "gateway account capacity snapshot was not fresh",
+        "slots": [],
+        "state": "unknown"
+      },
+      "deadSlots": [],
+      "detail": null,
+      "empty": false,
+      "slots": [
+        {
+          "expired": false,
+          "nativeOwnerCodexHome": null,
+          "refreshRecommended": false,
+          "refreshSha256": null,
+          "slot": 1
+        }
+      ],
+      "source": "kv",
+      "state": "ok"
+    },
+    "poolLineage": [],
+    "profiles": [
+      {
+        "accessExpiresMs": 1900000000000,
+        "accessOwner": null,
+        "accountIdHash": "55b47e1bd7721b5f",
+        "authMode": "chatgpt",
+        "exists": true,
+        "hasRefreshToken": true,
+        "lastRefreshMs": 1800000000000,
+        "leafSha256": "124b829c132c964c558b04e5f88825f69ae2860210992b629583db65f1e39d9c",
+        "mode": "600",
+        "profile": "primary",
+        "sha256": "c238211c68c4b8beafd4c0ef2030aa8ab7dd8e51356c3b780cbd7ded3ca88feb",
+        "sizeBytes": 528,
+        "userIdHash": "d13a96877f2e264d"
+      },
+      {
+        "accessExpiresMs": null,
+        "accountIdHash": null,
+        "exists": false,
+        "hasRefreshToken": false,
+        "lastRefreshMs": null,
+        "mode": null,
+        "profile": "pavlovcik",
+        "sha256": null,
+        "sizeBytes": null
+      }
+    ],
+    "report": {
+      "account": {
+        "accountIdHash": null,
+        "planType": null
+      },
+      "appServerVersion": "0.163.0",
+      "catalog": {
+        "activeProvider": "uos",
+        "apiKeyModelDiscovery": null,
+        "configuredModel": "fixture",
+        "configuredModelPresent": true,
+        "detail": null,
+        "modelCount": 1,
+        "providerCatalogUrlIsGateway": null,
+        "providerCatalogUrlSet": false,
+        "status": "ok"
+      },
+      "codexPath": "/fixture/home/.local/bin/codex",
+      "codexVersion": "0.163.0",
+      "daemonCredential": {
+        "credentialMtimeMs": 1796979607898,
+        "daemonStartedMs": null,
+        "stale": false
+      },
+      "detail": null,
+      "initializeMs": 0,
+      "managedCodexVersion": "0.163.0",
+      "rateLimits": {
+        "limitId": null,
+        "primaryUsedPercent": null
+      },
+      "remoteControl": {
+        "environmentId": "present",
+        "status": "connected"
+      },
+      "socketPresent": true,
+      "status": "ok",
+      "threads": {
+        "active": 0,
+        "total": 0
+      }
+    },
+    "validations": [],
+    "verbs": [
+      "inspect",
+      "probe",
+      "cycle",
+      "validate",
+      "validate-all",
+      "refresh-profile",
+      "adopt",
+      "export",
+      "import",
+      "recover",
+      "restart-daemon",
+      "logs",
+      "update",
+      "config-ensure",
+      "gateway-reload",
+      "gateway-pool",
+      "gateway-pool-repair"
+    ]
+  },
+  "usage-unauthorized": {
+    "accessSharing": "access-only-v1",
+    "authHealthCause": "auth_failed",
+    "capacityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "credentialPolicy": "host-local",
+    "gateway": {
+      "applicable": true,
+      "auth": {
+        "detail": null,
+        "expected": "auth_required",
+        "state": "ok",
+        "status": 401
+      },
+      "detail": null,
+      "fingerprint": null,
+      "jobFailedOrNotRunning": null,
+      "listener": "ok",
+      "plistTrusted": null,
+      "reachable": true,
+      "recoveryEligible": false,
+      "staleDefinition": null,
+      "status": "ok"
+    },
+    "host": "vps",
+    "identityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "ok": false,
+    "op": "cycle",
+    "pool": {
+      "accountCount": 1,
+      "authHealth": {
+        "detail": "gateway account usage returned HTTP 401",
+        "slots": [
+          {
+            "accountIdHash": "55b47e1bd7721b5f",
+            "nativeOwnerCodexHome": null,
+            "nativeOwnerKnown": true,
+            "slot": 1,
+            "state": "unauthorized"
+          }
+        ],
+        "state": "auth_failed"
+      },
+      "deadSlots": [],
+      "detail": null,
+      "empty": false,
+      "slots": [
+        {
+          "expired": false,
+          "nativeOwnerCodexHome": null,
+          "refreshRecommended": false,
+          "refreshSha256": null,
+          "slot": 1
+        }
+      ],
+      "source": "kv",
+      "state": "ok"
+    },
+    "poolLineage": [],
+    "profiles": [
+      {
+        "accessExpiresMs": 1900000000000,
+        "accessOwner": null,
+        "accountIdHash": "55b47e1bd7721b5f",
+        "authMode": "chatgpt",
+        "exists": true,
+        "hasRefreshToken": true,
+        "lastRefreshMs": 1800000000000,
+        "leafSha256": "124b829c132c964c558b04e5f88825f69ae2860210992b629583db65f1e39d9c",
+        "mode": "600",
+        "profile": "primary",
+        "sha256": "c238211c68c4b8beafd4c0ef2030aa8ab7dd8e51356c3b780cbd7ded3ca88feb",
+        "sizeBytes": 528,
+        "userIdHash": "d13a96877f2e264d"
+      },
+      {
+        "accessExpiresMs": null,
+        "accountIdHash": null,
+        "exists": false,
+        "hasRefreshToken": false,
+        "lastRefreshMs": null,
+        "mode": null,
+        "profile": "pavlovcik",
+        "sha256": null,
+        "sizeBytes": null
+      }
+    ],
+    "report": {
+      "account": {
+        "accountIdHash": null,
+        "planType": null
+      },
+      "appServerVersion": "0.163.0",
+      "catalog": {
+        "activeProvider": "uos",
+        "apiKeyModelDiscovery": null,
+        "configuredModel": "fixture",
+        "configuredModelPresent": true,
+        "detail": null,
+        "modelCount": 1,
+        "providerCatalogUrlIsGateway": null,
+        "providerCatalogUrlSet": false,
+        "status": "ok"
+      },
+      "codexPath": "/fixture/home/.local/bin/codex",
+      "codexVersion": "0.163.0",
+      "daemonCredential": {
+        "credentialMtimeMs": 1796979607900,
+        "daemonStartedMs": null,
+        "stale": false
+      },
+      "detail": null,
+      "initializeMs": 0,
+      "managedCodexVersion": "0.163.0",
+      "rateLimits": {
+        "limitId": null,
+        "primaryUsedPercent": null
+      },
+      "remoteControl": {
+        "environmentId": "present",
+        "status": "connected"
+      },
+      "socketPresent": true,
+      "status": "ok",
+      "threads": {
+        "active": 0,
+        "total": 0
+      }
+    },
+    "validations": [],
+    "verbs": [
+      "inspect",
+      "probe",
+      "cycle",
+      "validate",
+      "validate-all",
+      "refresh-profile",
+      "adopt",
+      "export",
+      "import",
+      "recover",
+      "restart-daemon",
+      "logs",
+      "update",
+      "config-ensure",
+      "gateway-reload",
+      "gateway-pool",
+      "gateway-pool-repair"
+    ]
+  },
+  "usage-unavailable": {
+    "accessSharing": "access-only-v1",
+    "authHealthCause": "read_inconclusive",
+    "capacityRead": {
+      "error": "deadline",
+      "kind": "runtime"
+    },
+    "credentialPolicy": "host-local",
+    "gateway": {
+      "applicable": true,
+      "auth": {
+        "detail": null,
+        "expected": "auth_required",
+        "state": "ok",
+        "status": 401
+      },
+      "detail": null,
+      "fingerprint": null,
+      "jobFailedOrNotRunning": null,
+      "listener": "ok",
+      "plistTrusted": null,
+      "reachable": true,
+      "recoveryEligible": false,
+      "staleDefinition": null,
+      "status": "ok"
+    },
+    "host": "vps",
+    "identityRead": {
+      "json": "valid",
+      "kind": "http",
+      "status": 200,
+      "truncated": false
+    },
+    "ok": false,
+    "op": "cycle",
+    "pool": {
+      "accountCount": 1,
+      "authHealth": {
+        "detail": "gateway account health read was inconclusive",
+        "slots": [],
+        "state": "unknown"
+      },
+      "deadSlots": [],
+      "detail": null,
+      "empty": false,
+      "slots": [
+        {
+          "expired": false,
+          "nativeOwnerCodexHome": null,
+          "refreshRecommended": false,
+          "refreshSha256": null,
+          "slot": 1
+        }
+      ],
+      "source": "kv",
+      "state": "ok"
+    },
+    "poolLineage": [],
+    "profiles": [
+      {
+        "accessExpiresMs": 1900000000000,
+        "accessOwner": null,
+        "accountIdHash": "55b47e1bd7721b5f",
+        "authMode": "chatgpt",
+        "exists": true,
+        "hasRefreshToken": true,
+        "lastRefreshMs": 1800000000000,
+        "leafSha256": "124b829c132c964c558b04e5f88825f69ae2860210992b629583db65f1e39d9c",
+        "mode": "600",
+        "profile": "primary",
+        "sha256": "c238211c68c4b8beafd4c0ef2030aa8ab7dd8e51356c3b780cbd7ded3ca88feb",
+        "sizeBytes": 528,
+        "userIdHash": "d13a96877f2e264d"
+      },
+      {
+        "accessExpiresMs": null,
+        "accountIdHash": null,
+        "exists": false,
+        "hasRefreshToken": false,
+        "lastRefreshMs": null,
+        "mode": null,
+        "profile": "pavlovcik",
+        "sha256": null,
+        "sizeBytes": null
+      }
+    ],
+    "report": {
+      "account": {
+        "accountIdHash": null,
+        "planType": null
+      },
+      "appServerVersion": "0.163.0",
+      "catalog": {
+        "activeProvider": "uos",
+        "apiKeyModelDiscovery": null,
+        "configuredModel": "fixture",
+        "configuredModelPresent": true,
+        "detail": null,
+        "modelCount": 1,
+        "providerCatalogUrlIsGateway": null,
+        "providerCatalogUrlSet": false,
+        "status": "ok"
+      },
+      "codexPath": "/fixture/home/.local/bin/codex",
+      "codexVersion": "0.163.0",
+      "daemonCredential": {
+        "credentialMtimeMs": 1796979607903,
+        "daemonStartedMs": null,
+        "stale": false
+      },
+      "detail": null,
+      "initializeMs": 0,
+      "managedCodexVersion": "0.163.0",
+      "rateLimits": {
+        "limitId": null,
+        "primaryUsedPercent": null
+      },
+      "remoteControl": {
+        "environmentId": "present",
+        "status": "connected"
+      },
+      "socketPresent": true,
+      "status": "ok",
+      "threads": {
+        "active": 0,
+        "total": 0
+      }
+    },
+    "validations": [],
+    "verbs": [
+      "inspect",
+      "probe",
+      "cycle",
+      "validate",
+      "validate-all",
+      "refresh-profile",
+      "adopt",
+      "export",
+      "import",
+      "recover",
+      "restart-daemon",
+      "logs",
+      "update",
+      "config-ensure",
+      "gateway-reload",
+      "gateway-pool",
+      "gateway-pool-repair"
+    ]
+  }
+}
