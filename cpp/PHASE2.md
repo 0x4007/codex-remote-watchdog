@@ -222,6 +222,13 @@ The two original opt-in enforcement canaries retain their OS and outer-sandbox g
 - The checked-in presets define configure presets only. Build and test verification addresses the corresponding build directories directly.
 
 ## Verification
+## Follow-ups from Rust main after this port
+
+This bundle was cut before these Rust main commits; they are not ported here and must be included in the Phase 5/6 scope.
+
+- `b5dfe41` (PR #3) and `8a21147` (PR #4): controller owner takeover/handover, credential access and inspection changes, helper credential operations, and broker home authorization for the new owner.
+- `a7ea9d8` (PR #7), `d87fd93` (PR #9) and `d2baa7f` (PR #10): fixed `gateway-ensure` and `gateway-restart` verbs plus broker operations, controller start/restart reservations and alerts, helper gateway reads, transport endpoint changes, and the VPS health-200-over-wrapped-lsof rule.
+
 
 All verification used offline Rust fixtures, local processes, Unix socketpairs or ephemeral loopback peers. The fixtures used fabricated credential data. The existing service unit still launches the selected native release through `safepi` and grants write access to the watchdog state directory. The port exercises the actual grant, worker and broker paths under a temporary home.
 

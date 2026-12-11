@@ -273,8 +273,10 @@ Result<void> Stream::enable_tls(const std::string& host) {
     if (numeric_address(host, 0)) {
         if (X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(ssl_.get()), host.c_str()) != 1) return Error::transport;
     } else {
-        SSL_set_hostflags(ssl_.get(), X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS | X509_CHECK_FLAG_NEVER_CHECK_SUBJECT);
-        if (SSL_set1_host(ssl_.get(), host.c_str()) != 1 ||
+        auto* param = SSL_get0_param(ssl_.get());
+        X509_VERIFY_PARAM_set_hostflags(param,
+            X509_CHECK_FLAG_NO_PARTIAL_WILDCARDS | X509_CHECK_FLAG_NEVER_CHECK_SUBJECT);
+        if (X509_VERIFY_PARAM_set1_host(param, host.c_str(), 0) != 1 ||
             SSL_set_tlsext_host_name(ssl_.get(), host.c_str()) != 1) return Error::transport;
     }
     const BlockSigpipe guard;

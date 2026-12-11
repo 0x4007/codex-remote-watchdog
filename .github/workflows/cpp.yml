@@ -23,7 +23,7 @@ jobs:
         run: |
           test "$(uname -m)" = aarch64
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++
+          sudo apt-get install -y cmake ninja-build g++ bubblewrap
       - name: Configure
         run: cmake --preset linux-arm64-debug
       - name: Build

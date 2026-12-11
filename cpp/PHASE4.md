@@ -226,3 +226,10 @@ The Rust oracle ran with `cargo test --locked --offline --manifest-path native/C
 The diagnostic fixture matched the 996-byte Rust record. Build-only negative controls matched each source anchor before removing a check. The selected tests failed for early cycle unlock, changing the inclusive 0.60 confidence boundary, bypassing the two-observation gates, accepting an unverified generation or leaf, changing an established owner, replacing a native destination, and suppressing a refresh failure from an unsuccessful helper.
 
 The base-to-HEAD audit found 51 changed paths. The largest file is the 59,464-byte helper observation fixture. The sole top-level build edit adds `src/controller`. The Rust target directory was removed after its tests.
+
+## Follow-ups from Rust main after this port
+
+This bundle was cut before these Rust main commits; they are not ported here and belong to the Phase 5/6 scope.
+
+- `b5dfe41` (PR #3) and `8a21147` (PR #4): owner takeover/handover policy in sharing, owner selection, the sharing wire contract, and controller refresh/engine integration.
+- `a7ea9d8` (PR #7), `d87fd93` (PR #9) and `d2baa7f` (PR #10): controller gateway-start/restart reservations, debounce and alerts, the one-hour and six-hour state keys, and the corresponding model and repair changes.
