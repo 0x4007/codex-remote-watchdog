@@ -201,8 +201,7 @@ core::Result<ExternalSocket, RuntimeError> validate_external_socket(
         || !home_detail::require_owned(socket, ::geteuid())) {
         return RuntimeError::denied;
     }
-    const auto record_path = core::profile_config_home(grant.home(), profile)
-        / "app-server-daemon/app-server.pid";
+    const auto record_path = grant.profile_config_home(profile) / "app-server-daemon/app-server.pid";
     if (!path_starts_with(record_path, grant.home())
         || !std::ranges::any_of(grant.read_roots(), [&](const auto& root) {
             return path_starts_with(record_path, root);
@@ -337,7 +336,7 @@ core::Result<io::UniqueFd, RuntimeError> connect_profile_socket_with_deadline(
     if (!grant.allows_rpc(profile)) {
         return RuntimeError::denied;
     }
-    const auto path = core::profile_socket(grant.home(), profile);
+    const auto path = grant.profile_socket(profile);
     struct stat link{};
     if (::lstat(path.c_str(), &link) < 0) {
         return RuntimeError::io;
@@ -435,7 +434,7 @@ core::Result<bool, RuntimeError> profile_socket_state(const WorkerGrant& grant, 
     if (!grant.allows_socket_metadata(profile)) {
         return RuntimeError::denied;
     }
-    const auto path = core::profile_socket(grant.home(), profile);
+    const auto path = grant.profile_socket(profile);
     struct stat link{};
     if (::lstat(path.c_str(), &link) < 0) {
         if (errno == ENOENT) {

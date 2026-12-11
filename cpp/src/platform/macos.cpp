@@ -85,10 +85,18 @@ core::Result<SeatbeltPlan, std::string> plan(const WorkerGrant& grant, const fs:
     const auto write = [&](const fs::path& path) {
         return std::ranges::find(grant.write_roots(), path) != grant.write_roots().end() ? path : empty;
     };
-    const auto primary = core::profile_config_home(home, core::ProfileId::parse("primary").value());
-    const auto pavlovcik = core::profile_config_home(home, core::ProfileId::parse("pavlovcik").value());
+    const auto primary_profile = core::ProfileId::parse("primary").value();
+    auto secondary_profile = core::ProfileId::parse("pavlovcik").value();
+    if (const auto& call = grant.invocation(); grant.role() != PlatformRole::controller && call
+        && call->profile() && call->profile() != primary_profile) {
+        secondary_profile = *call->profile();
+    }
+    // The existing policy has one secondary-account slot. A selected command
+    // uses it for that account while the all-profile grants retain Pavlovcik.
+    const auto primary = grant.profile_config_home(primary_profile);
+    const auto secondary = grant.profile_config_home(secondary_profile);
     const auto state = core::state_root(home);
-    const auto daemon_log = home / ".codex/app-server-daemon";
+    const auto daemon_log = primary / "app-server-daemon";
     auto gateway = empty;
     const bool on_mac = grant.target().remote_host() == core::HostId::mac;
     if (on_mac) {
@@ -106,14 +114,14 @@ core::Result<SeatbeltPlan, std::string> plan(const WorkerGrant& grant, const fs:
         Parameter{"WORKER", *worker},
         Parameter{"RELEASE", *release},
         Parameter{"READ_PRIMARY", read(primary)},
-        Parameter{"READ_PAVLOVCIK", read(pavlovcik)},
+        Parameter{"READ_PAVLOVCIK", read(secondary)},
         Parameter{"READ_STATE", read(state)},
         Parameter{"READ_DAEMON_LOG", read(daemon_log)},
         Parameter{"READ_GATEWAY", read(gateway)},
         Parameter{"READ_GATEWAY_PLIST", on_mac && read(gateway_plist) == gateway_plist &&
             trusted_gateway_plist(gateway_plist) ? gateway_plist : empty},
         Parameter{"WRITE_PRIMARY", write(primary)},
-        Parameter{"WRITE_PAVLOVCIK", write(pavlovcik)},
+        Parameter{"WRITE_PAVLOVCIK", write(secondary)},
         Parameter{"WRITE_STATE", write(state)},
         Parameter{"WRITE_GATEWAY", write(gateway)},
     };

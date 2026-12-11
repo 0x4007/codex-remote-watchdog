@@ -310,16 +310,6 @@ core::Result<std::pair<core::NativeIdentity, core::ExecutionTarget>, RuntimeErro
     return std::pair{core::NativeIdentity{std::move(*release), core::NATIVE_PROTOCOL_VERSION}, execution};
 }
 
-core::Result<HelperContext, PlatformError> helper_context(core::NativeIdentity identity,
-    core::ExecutionTarget target, core::HelperInvocation invocation) {
-    const auto grant = worker_grant(target, PlatformRole::worker, invocation);
-    if (!grant) {
-        return grant.error();
-    }
-    return HelperContext::from_platform(target, fs::path(target.home()), std::move(identity),
-                                        EnforcedCapabilities(grant->needs()), std::move(invocation));
-}
-
 core::ExecutionTarget execution_target_from_environment() {
     const char* execution = std::getenv("WATCHDOG_EXECUTION_TARGET");
     if (execution != nullptr && std::string_view(execution) == "pi") {
@@ -368,7 +358,7 @@ int run_helper_worker(std::span<const std::string> args, HelperWorkerEngine engi
         return UNRESOLVED_BACKEND_EXIT_CODE;
     }
     BrokerRuntime runtime(std::move(*channel), encode_access_envelope);
-    auto bootstrap = bootstrap_worker(runtime, PlatformRole::helper, invocation->remote_args());
+    auto bootstrap = bootstrap_worker(runtime, PlatformRole::helper, args);
     if (!bootstrap) {
         return UNRESOLVED_BACKEND_EXIT_CODE;
     }

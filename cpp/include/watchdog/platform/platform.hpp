@@ -168,6 +168,9 @@ public:
     [[nodiscard]] const std::set<FixedOperationKind>& fixed_operations() const noexcept {
         return fixed_operations_;
     }
+    [[nodiscard]] std::filesystem::path profile_config_home(const core::ProfileId& profile) const;
+    [[nodiscard]] std::filesystem::path profile_auth_path(const core::ProfileId& profile) const;
+    [[nodiscard]] std::filesystem::path profile_socket(const core::ProfileId& profile) const;
     [[nodiscard]] const std::set<core::ProfileId>& rpc_profiles() const noexcept {
         return rpc_profiles_;
     }
@@ -194,18 +197,37 @@ private:
 #endif
     friend core::Result<WorkerGrant, PlatformError> worker_grant(
         core::ExecutionTarget, PlatformRole, std::optional<core::HelperInvocation>);
+    friend core::Result<WorkerGrant, PlatformError> admit_helper(
+        core::ExecutionTarget, std::span<const std::string>);
 #ifndef NDEBUG
     friend WorkerGrant grant_for_fixture(std::filesystem::path, core::ExecutionTarget,
         PlatformRole, std::optional<core::HelperInvocation>, std::vector<std::filesystem::path>,
         std::vector<std::filesystem::path>);
+    friend core::Result<WorkerGrant, PlatformError> admit_helper_for_fixture(
+        std::filesystem::path, core::ExecutionTarget, std::span<const std::string>);
 #endif
     WorkerGrant(core::ExecutionTarget target, PlatformRole role,
-                std::optional<core::HelperInvocation> invocation);
+                std::optional<core::HelperInvocation> invocation, std::filesystem::path home);
+    [[nodiscard]] static core::Result<WorkerGrant, PlatformError> build(
+        core::ExecutionTarget target, PlatformRole role,
+        std::optional<core::HelperInvocation> invocation, std::filesystem::path home,
+        const accounts::Profile* selected_profile);
+    [[nodiscard]] static core::Result<WorkerGrant, PlatformError> admit_at(
+        std::filesystem::path home, core::ExecutionTarget target, std::span<const std::string> args);
+
+    struct ProfilePaths {
+        std::filesystem::path config_home;
+        std::filesystem::path auth_path;
+        std::filesystem::path socket_path;
+        bool operator==(const ProfilePaths&) const = default;
+    };
+    [[nodiscard]] const ProfilePaths* selected_paths(const core::ProfileId& profile) const noexcept;
 
     core::ExecutionTarget target_;
     std::filesystem::path home_;
     PlatformRole role_;
     std::optional<core::HelperInvocation> invocation_;
+    std::optional<ProfilePaths> selected_profile_paths_;
     std::vector<core::VerbNeed> needs_;
     std::vector<std::filesystem::path> read_roots_;
     std::vector<std::filesystem::path> write_roots_;
@@ -219,9 +241,16 @@ private:
     core::ExecutionTarget target, PlatformRole role,
     std::optional<core::HelperInvocation> invocation = std::nullopt);
 
+// The trusted supervisor admits profile arguments using the target's registry.
+[[nodiscard]] core::Result<WorkerGrant, PlatformError> admit_helper(
+    core::ExecutionTarget target, std::span<const std::string> args);
+
 [[nodiscard]] core::Result<void, PlatformError> validate_grant_paths(const WorkerGrant& grant);
 
 #ifndef NDEBUG
+[[nodiscard]] core::Result<WorkerGrant, PlatformError> admit_helper_for_fixture(
+    std::filesystem::path home, core::ExecutionTarget target, std::span<const std::string> args);
+
 [[nodiscard]] WorkerGrant grant_for_fixture(
     std::filesystem::path home, core::ExecutionTarget target, PlatformRole role,
     std::optional<core::HelperInvocation> invocation, std::vector<std::filesystem::path> read_roots,

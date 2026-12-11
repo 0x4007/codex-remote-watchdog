@@ -59,14 +59,15 @@ const char* runtime_debug_name(core::RuntimeError error) {
     return "Unresolved";
 }
 
-int run_supervisor(core::ExecutionTarget target, PlatformRole role,
-                   std::optional<core::HelperInvocation> invocation, detail::HelperInput input) {
+int run_supervisor(std::optional<WorkerGrant> admitted, detail::HelperInput input) {
     auto identity = supervisor_identity();
     if (!identity) {
         return stage_failure("release-identity", unresolved);
     }
     auto& [release, policy_root] = *identity;
-    auto grant = worker_grant(target, role, invocation);
+    auto grant = admitted
+        ? core::Result<WorkerGrant, PlatformError>(std::move(*admitted))
+        : worker_grant(core::ExecutionTarget::local_pi(), PlatformRole::controller);
     if (!grant) {
         std::fputs("platform=invalid stage=grant\n", stderr);
         return grant.error().exit_code();
@@ -75,6 +76,8 @@ int run_supervisor(core::ExecutionTarget target, PlatformRole role,
     if (!executable) {
         return stage_failure("current-exe", unresolved);
     }
+    const auto role = grant->role();
+    const auto& invocation = grant->invocation();
     const auto args = invocation ? invocation->remote_args() : std::vector<std::string>{};
     auto launch = prepare(*grant, *executable, release.root, policy_root, args, std::move(input));
     if (!launch) {
@@ -150,16 +153,15 @@ int run_helper_entry(std::span<const std::string> args, HelperWorkerEngine engin
     if (is_worker_process()) {
         return run_helper_worker(args, engine, encode_access_envelope);
     }
-    auto invocation = helper_entry_arguments(args);
-    if (!invocation) {
-        return invocation.error().exit_code();
+    auto grant = admit_helper(execution_target_from_environment(), args);
+    if (!grant) {
+        return grant.error().exit_code();
     }
     auto input = detail::read_helper_stdin();
     if (!input) {
         return 65;
     }
-    return run_supervisor(execution_target_from_environment(), PlatformRole::helper,
-                          std::move(*invocation), std::move(*input));
+    return run_supervisor(std::move(*grant), std::move(*input));
 }
 
 int run_controller_entry(std::span<const std::string> args, ControllerWorkerEngine engine) {
@@ -169,8 +171,7 @@ int run_controller_entry(std::span<const std::string> args, ControllerWorkerEngi
     if (const auto accepted = controller_entry_arguments(args); !accepted) {
         return accepted.error().exit_code();
     }
-    return run_supervisor(core::ExecutionTarget::local_pi(), PlatformRole::controller,
-                          std::nullopt, std::nullopt);
+    return run_supervisor(std::nullopt, std::nullopt);
 }
 
 }  // namespace watchdog::platform

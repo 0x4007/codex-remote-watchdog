@@ -1,13 +1,16 @@
 #include "../platform/socket_fixture.hpp"
 #include "../../src/broker/dispatch_detail.hpp"
 #include "watchdog/platform/broker.hpp"
+#include "watchdog/platform/confinement.hpp"
 #include "watchdog/platform/digest.hpp"
 #include "watchdog/platform/home.hpp"
 
+#include <algorithm>
 #include <array>
 #include <fcntl.h>
 #include <limits>
 #include <openssl/evp.h>
+#include <set>
 #include <unistd.h>
 
 namespace watchdog::platform::tests {
@@ -386,6 +389,199 @@ TEST_CASE("validated_usage_snapshot_derives_the_account_inside_the_broker") {
         });
     CHECK(traffic->requests == 1);
     CHECK(traffic->usage_matches);
+}
+
+#ifdef __APPLE__
+macos::SeatbeltPlan selected_account_seatbelt(const WorkerGrant& grant, const fs::path& fixture) {
+    const auto release = fixture / "release";
+    const auto policy_root = fixture / "policies";
+    const auto worker = release / "run-helper";
+    write(worker, {}, 0700);
+    write(policy_root / macos::PROFILE_CREDENTIALS_WRITE, {});
+    auto plan = macos::plan(grant, worker, release, policy_root);
+    REQUIRE(plan);
+    return std::move(*plan);
+}
+#endif
+
+TEST_CASE("helper admission uses the trusted registry for a selected dynamic profile") {
+    const TempDir fixture("wd-registry-grant");
+    const auto home = fixture.path / "home";
+    const auto path = home / ".codex-team";
+    const auto target = fixture_target();
+    write(path / "auth.json", snapshot);
+    write(home / ".codex-pavlovcik/auth.json", snapshot);
+    const auto args = std::vector<std::string>{"refresh-profile", "team"};
+    auto admitted = admit_helper_for_fixture(home, target, args);
+    REQUIRE(admitted);
+    CHECK(admitted->invocation()->remote_args() == args);
+    CHECK(admitted->profile_auth_path(id("team")) == path / "auth.json");
+    CHECK(admitted->allows_rpc(id("team")));
+    CHECK_FALSE(admitted->allows_rpc(id("pavlovcik")));
+    CHECK(std::set<fs::path>(admitted->write_roots().begin(), admitted->write_roots().end())
+          == std::set<fs::path>{path, core::state_root(home)});
+    CHECK(std::ranges::find(admitted->read_roots(), home / ".codex-pavlovcik")
+          == admitted->read_roots().end());
+
+#ifdef __APPLE__
+    const auto sandbox = selected_account_seatbelt(*admitted, fixture.path);
+    const auto actual = fs::canonical(path).string();
+    const auto empty = fs::canonical("/var/empty").string();
+    CHECK(std::ranges::find(sandbox.args, "READ_PAVLOVCIK=" + actual) != sandbox.args.end());
+    CHECK(std::ranges::find(sandbox.args, "WRITE_PAVLOVCIK=" + actual) != sandbox.args.end());
+    CHECK(std::ranges::find(sandbox.args, "READ_PRIMARY=" + empty) != sandbox.args.end());
+#endif
+
+    const auto unknown = std::vector<std::string>{"validate", "unknown"};
+    const auto rejected = admit_helper_for_fixture(home, target, unknown);
+    REQUIRE_FALSE(rejected);
+    CHECK(rejected.error().exit_code() == INVALID_ENTRYPOINT_EXIT_CODE);
+    fs::create_directory_symlink(path, home / ".codex-linked");
+    const auto linked = admit_helper_for_fixture(home, target, std::vector<std::string>{"validate", "linked"});
+    REQUIRE_FALSE(linked);
+    CHECK(linked.error().exit_code() == INVALID_ENTRYPOINT_EXIT_CODE);
+    write(core::state_root(home) / "retired-accounts/team", {});
+    const auto retired = admit_helper_for_fixture(home, target, args);
+    REQUIRE_FALSE(retired);
+    CHECK(retired.error().exit_code() == INVALID_ENTRYPOINT_EXIT_CODE);
+    const auto unscoped = admit_helper_for_fixture(home, target, std::vector<std::string>{"probe"});
+    REQUIRE(unscoped);
+    CHECK(unscoped->rpc_profiles() == std::set<core::ProfileId>{id("primary")});
+    CHECK(std::ranges::find(unscoped->read_roots(), path) == unscoped->read_roots().end());
+}
+
+TEST_CASE("selected primary alias owns the socket and credential paths in the broker") {
+    const TempDir fixture("wd-registry-alias");
+    const auto home = fixture.path / "home";
+    const auto alias = home / ".codex-primary";
+    const auto primary = id("primary");
+    const auto target = fixture_target();
+    write(alias / "auth.json", snapshot);
+    const auto canonical_socket = core::profile_socket(home, primary);
+    fs::create_directories(canonical_socket.parent_path());
+    RpcFixture stale(canonical_socket, [](const core::Json&) { return core::JsonObject{}; });
+    const auto args =
+        std::vector<std::string>{"import", "primary", digest(snapshot), std::string(16, 'a')};
+    auto admitted = admit_helper_for_fixture(home, target, args);
+    REQUIRE(admitted);
+    CHECK(admitted->invocation()->remote_args() == args);
+    CHECK(admitted->profile_config_home(primary) == alias);
+    CHECK(admitted->profile_auth_path(primary) == alias / "auth.json");
+    const auto socket = alias / "app-server-control/app-server-control.sock";
+    CHECK(admitted->profile_socket(primary) == socket);
+    const auto state = core::state_root(home);
+    CHECK(std::set<fs::path>(admitted->read_roots().begin(), admitted->read_roots().end())
+          == std::set<fs::path>{alias, alias / "app-server-daemon", state});
+    CHECK(std::set<fs::path>(admitted->write_roots().begin(), admitted->write_roots().end())
+          == std::set<fs::path>{alias, state});
+#ifdef __APPLE__
+    const auto sandbox = selected_account_seatbelt(*admitted, fixture.path);
+    const auto actual = fs::canonical(alias).string();
+    const auto empty = fs::canonical("/var/empty").string();
+    CHECK(std::ranges::find(sandbox.args, "READ_PRIMARY=" + actual) != sandbox.args.end());
+    CHECK(std::ranges::find(sandbox.args, "WRITE_PRIMARY=" + actual) != sandbox.args.end());
+    CHECK(std::ranges::find(sandbox.args, "READ_PAVLOVCIK=" + empty) != sandbox.args.end());
+#endif
+
+    auto traffic = std::make_shared<Traffic>();
+    with_broker(Supervisor::fixture(*admitted, fixture_release(fixture.path, target),
+                                   std::make_unique<RecordingTransport>(traffic)),
+        [&](BrokerRuntime& runtime) {
+            REQUIRE(runtime.bootstrap("fixture"));
+            const auto absent = runtime.socket_state(primary);
+            REQUIRE(absent);
+            CHECK_FALSE(*absent);
+            fs::create_directories(socket.parent_path());
+            RpcFixture peer(socket, [&](const core::Json&) {
+                return core::JsonObject{{"codexHome", alias.string()}};
+            });
+            const auto present = runtime.socket_state(primary);
+            REQUIRE(present);
+            CHECK(*present);
+            {
+                auto session = runtime.rpc(primary);
+                REQUIRE(session);
+                const auto result = (*session)->initialize({"broker-fixture", "1", std::nullopt});
+                REQUIRE(result);
+                CHECK(result->codex_home == alias.string());
+                (*session)->close();
+            }
+            peer.finish();
+            CHECK(peer.accepts() == 1);
+            const auto reply = runtime.network(core::network::Usage{
+                primary, "fixture-token", digest(snapshot)});
+            REQUIRE(reply);
+            CHECK(reply->status == 200);
+        });
+    stale.finish();
+    CHECK(stale.accepts() == 0);
+    CHECK(traffic->requests == 1);
+    CHECK(traffic->usage_matches);
+
+    const auto refresh_args = std::vector<std::string>{"refresh-profile", "primary"};
+    auto refresh = admit_helper_for_fixture(home, target, refresh_args);
+    REQUIRE(refresh);
+    with_broker(Supervisor::fixture(std::move(*refresh), fixture_release(fixture.path, target),
+                                   std::make_unique<RecordingTransport>()),
+        [&](BrokerRuntime& runtime) {
+            REQUIRE(runtime.bootstrap("fixture"));
+            check_error(runtime.fixed_operation(core::fixed::NativeOwnerDaemonStart{primary}),
+                        RuntimeError::denied);
+            check_error(runtime.fixed_operation(core::fixed::NativeOwnerDaemonStart{id("pavlovcik")}),
+                        RuntimeError::denied);
+        });
+}
+
+TEST_CASE("only a known absent primary store admits the Import absence sentinel") {
+    const TempDir fixture("wd-registry-import");
+    const auto home = fixture.path / "home";
+    const auto config = home / ".codex";
+    const auto target = fixture_target();
+    const auto args = std::vector<std::string>{"import", "primary", "-", std::string(16, 'a')};
+    const auto reject = [&](const std::vector<std::string>& invocation) {
+        const auto denied = admit_helper_for_fixture(home, target, invocation);
+        REQUIRE_FALSE(denied);
+        CHECK(denied.error().exit_code() == INVALID_ENTRYPOINT_EXIT_CODE);
+    };
+    fs::create_directories(home);
+    auto admitted = admit_helper_for_fixture(home, target, args);
+    REQUIRE(admitted);
+    CHECK(admitted->profile_auth_path(id("primary")) == config / "auth.json");
+    CHECK_FALSE(fs::exists(config / "auth.json"));
+    CHECK_FALSE(admitted->invocation()->expected_sha256());
+    CHECK(admitted->allows_rpc(id("primary")));
+
+    auto wrong_profile = args;
+    wrong_profile[1] = "team";
+    reject(wrong_profile);
+    auto expected_generation = args;
+    expected_generation[2] = std::string(64, 'b');
+    reject(expected_generation);
+    reject({"validate", "primary"});
+
+    // Retirement is checked even before a profile directory exists.
+    const auto marker = core::state_root(home) / "retired-accounts/primary";
+    write(marker, {});
+    reject(args);
+    REQUIRE(fs::remove(marker));
+    fs::create_symlink(fixture.path / "dangling", marker);
+    reject(args);
+    REQUIRE(fs::remove(marker));
+
+    write(config / "config.toml", "cli_auth_credentials_store = \"file\"\n");
+    REQUIRE(admit_helper_for_fixture(home, target, args));
+    REQUIRE(::chmod(config.c_str(), 0777) == 0);
+    reject(args);
+    REQUIRE(::chmod(config.c_str(), 0700) == 0);
+    fs::create_symlink(fixture.path / "dangling", config / "auth.json");
+    reject(args);
+    REQUIRE(fs::remove(config / "auth.json"));
+
+    REQUIRE(fs::remove_all(home / ".local") > 0);
+    const auto outside = fixture.path / "outside";
+    fs::create_directory(outside);
+    fs::create_symlink(outside, home / ".local");
+    reject(args);
 }
 
 std::vector<NetworkRequest> ordinary_network_requests() {

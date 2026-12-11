@@ -360,11 +360,11 @@ std::string_view trim_quotes(std::string_view value, char quote) {
 Result<std::string, RuntimeError> usage_account_from_profile(
     const WorkerGrant& grant, const core::ProfileId& profile, std::string_view expected_sha256,
     std::string_view access_token) {
-    const auto home = core::profile_config_home(grant.home(), profile);
+    const auto home = grant.profile_config_home(profile);
     if (!has_read_root(grant, home)) {
         return RuntimeError::denied;
     }
-    const auto snapshot = home_detail::read_regular_optional(core::profile_path(grant.home(), profile));
+    const auto snapshot = home_detail::read_regular_optional(grant.profile_auth_path(profile));
     if (!snapshot || !*snapshot) {
         return RuntimeError::invalid_request;
     }
@@ -396,7 +396,7 @@ Result<std::pair<std::string, std::string>, RuntimeError> usage_candidate_from_i
     if (now < 0) {
         return RuntimeError::invalid_request;
     }
-    const auto profile_home = core::profile_config_home(grant.home(), profile);
+    const auto profile_home = grant.profile_config_home(profile);
     const auto binding = access_binding(envelope, "import");
     if (invocation->profile() != profile || !has_read_root(grant, profile_home)
         || profile.value() != "primary" || !binding || invocation->account_hash() != binding->account) {
@@ -410,7 +410,7 @@ Result<std::pair<std::string, std::string>, RuntimeError> usage_candidate_from_i
         return RuntimeError::denied;
     }
 
-    const auto current = home_detail::read_regular_optional(core::profile_path(grant.home(), profile));
+    const auto current = home_detail::read_regular_optional(grant.profile_auth_path(profile));
     if (!current) {
         return current.error();
     }
