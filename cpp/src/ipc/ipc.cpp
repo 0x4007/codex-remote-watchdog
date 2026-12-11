@@ -58,27 +58,39 @@ const auto descriptor_contract = IpcError{IpcErrorKind::descriptor_contract};
 core::Result<io::UniqueFd, IpcError> take_descriptor(msghdr& message) {
     io::UniqueFd first;
     bool extra = false;
-    for (auto* control = CMSG_FIRSTHDR(&message); control;
-         control = CMSG_NXTHDR(&message, control)) {
-        if (control->cmsg_level != SOL_SOCKET || control->cmsg_type != SCM_RIGHTS) {
-            continue;
-        }
-        const auto size = control->cmsg_len;
-        if (size < CMSG_LEN(0)) {
-            return descriptor_contract;
-        }
-        const auto payload = size - CMSG_LEN(0);
-        for (std::size_t offset = 0; offset + sizeof(int) <= payload; offset += sizeof(int)) {
-            int transferred = -1;
-            std::memcpy(&transferred, CMSG_DATA(control) + offset, sizeof(transferred));
-            io::UniqueFd descriptor(transferred);
-            if (first || !descriptor) {
+    // recv_encoded supplies exactly this many control bytes. The kernel can
+    // report a larger cmsg_len when SCM_RIGHTS is truncated; parsing that
+    // claimed length would read beyond the buffer and close arbitrary fds.
+    constexpr std::size_t max_control = control_bytes;
+    auto* control = CMSG_FIRSTHDR(&message);
+    if (control != nullptr) {
+        const auto* base = reinterpret_cast<const unsigned char*>(message.msg_control);
+        const auto offset = static_cast<std::size_t>(
+            reinterpret_cast<const unsigned char*>(control) - base);
+        if (offset > max_control || control->cmsg_len < CMSG_LEN(0)) {
+            extra = true;
+        } else {
+            const auto available = max_control - offset;
+            const auto size = std::min<std::size_t>(control->cmsg_len, available);
+            if (control->cmsg_level != SOL_SOCKET || control->cmsg_type != SCM_RIGHTS) {
                 extra = true;
             } else {
-                first = std::move(descriptor);
+                const auto payload = size - CMSG_LEN(0);
+                for (std::size_t position = 0; position + sizeof(int) <= payload;
+                     position += sizeof(int)) {
+                    int transferred = -1;
+                    std::memcpy(&transferred, CMSG_DATA(control) + position, sizeof(transferred));
+                    io::UniqueFd descriptor(transferred);
+                    if (first || !descriptor) {
+                        extra = true;
+                    } else {
+                        first = std::move(descriptor);
+                    }
+                }
+                extra |= payload % sizeof(int) != 0;
             }
+            extra |= size != control->cmsg_len;
         }
-        extra |= payload % sizeof(int) != 0;
     }
     if (extra || (message.msg_flags & MSG_CTRUNC)) {
         return descriptor_contract;
