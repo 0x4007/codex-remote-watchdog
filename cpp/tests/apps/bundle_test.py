@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import struct
@@ -108,12 +109,13 @@ def pinned_file(source, path):
     return subprocess.check_output(["git", "-C", REPO, "cat-file", "blob", f"{source}:{path}"])
 
 
-def check_manifest(root, source, tree, target, manifest):
+def check_manifest(root, source, tree, target, manifest, *, compiler="fixture C++ compiler",
+                   linker="fixture linker"):
     assert manifest["schemaVersion"] == 2
     assert (manifest["sourceSha"], manifest["treeSha"], manifest["platform"]) == (source, tree, target)
     assert manifest["rustc"] == "not used (C++)"
-    assert manifest["compiler"] == "fixture C++ compiler"
-    assert manifest["linker"] == "fixture linker"
+    assert manifest["compiler"] == compiler
+    assert manifest["linker"] == linker
     assert manifest["cargoLockSha256"] == hashlib.sha256(pinned_file(source, "native/Cargo.lock")).hexdigest()
     assert manifest["abiPolicySha256"] == hashlib.sha256(manifest["abiPolicy"].encode()).hexdigest()
     assert (root / "native-cycle").read_bytes() == pinned_file(source, "scripts/native-cycle")
@@ -304,7 +306,53 @@ def check_native_header(path, target):
         assert count and count * 8 <= size <= info.st_size - 32, f"{path}: invalid Mach-O load commands"
 
 
-def actual_artifacts(ops, work, source, tree, args):
+def check_stack_protection(artifact):
+    symbols = command("/usr/bin/env", "LC_ALL=C", "/usr/bin/aarch64-linux-gnu-readelf", "-Ws", artifact)
+    dynamic, symtab, static = symbols.partition("Symbol table '.symtab'")
+    assert symtab and "__stack_chk_guard" not in dynamic, artifact
+    assert re.search(r"\bUND\s+__stack_chk_fail@GLIBC_", dynamic), artifact
+    guard = re.search(r"\b([0-9a-f]+)\s+65536\s+OBJECT\s+(?:LOCAL\s+DEFAULT|GLOBAL\s+HIDDEN)"
+                      r"\s+\d+\s+__stack_chk_guard$", static, re.M)
+    assert guard and int(guard[1], 16) % 65536 == 0, artifact
+
+
+def accept_fleet_bundle(ops, work, build, source, tree, rust_ops):
+    target = "linux-arm64"
+    home = work / "home"
+    release = Path(".local/lib/codex-remote-watchdog/releases") / source / target
+    output = home / release
+    assert package(ops, "create", target, build, output).strip() == str(output)
+    verified = package(ops, "verify", target, build, output)
+    manifest = json.loads(verified)
+    assert manifest == json.loads((output / ".release.json").read_bytes())
+    check_manifest(output, source, tree, target, manifest,
+                   compiler=(build / "compiler-identity").read_text().strip(),
+                   linker=(build / "linker-identity").read_text().strip())
+    policy = manifest["policySha256"]
+    if rust_ops is not None:
+        assert json.loads(command(rust_ops, "verify", home, source, policy, target)) == manifest
+    for binary in manifest["binaries"]:
+        artifact = output / binary["path"]
+        check_native_header(artifact, target)
+        check_stack_protection(artifact)
+        if rust_ops is not None:
+            assert json.loads(command(rust_ops, "abi", artifact, target)) == binary["abi"]
+
+    tampered_home = work / "tampered-home"
+    tampered = tampered_home / release
+    shutil.copytree(output, tampered)
+    path = tampered / "run-helper"
+    original = path.read_bytes()
+    write(path, original[:-1] + bytes([original[-1] ^ 1]), 0o555)
+    package(ops, "verify", target, build, tampered, code=66, detail="staged files or provenance differ")
+    if rust_ops is not None:
+        command(rust_ops, "verify", tampered_home, source, policy, target,
+                code=64, detail="release file hash differs: run-helper")
+    assert package(ops, "verify", target, build, output) == verified
+    print(f"Verified production bundle and rejected a same-size binary change for {source}")
+
+
+def actual_artifacts(ops, work, source, tree, args, require_package):
     target, *artifacts = args
     build = make_stage(work / "artifact-stage", source, tree)
     refused = []
@@ -331,6 +379,9 @@ def actual_artifacts(ops, work, source, tree, args):
             print(f"{name}: {reason}")
         package(ops, "create", target, build, output, code=66, detail=refused[0][1])
         assert not output.exists() and not list(output.parent.glob(".cpp-package-*"))
+        assert not require_package, "the Linux fleet Release must package all four real applications"
+    elif require_package:
+        accept_fleet_bundle(ops, work, build, source, tree, rust_ops=None)
     else:
         package(ops, "create", target, build, output)
         manifest = json.loads(package(ops, "verify", target, build, output))
@@ -341,14 +392,27 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ops", type=Path)
     parser.add_argument("build_dir", type=Path)
-    parser.add_argument("--artifacts", nargs=5)
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument("--artifacts", nargs=5)
+    inputs.add_argument("--release-stage", type=Path)
+    parser.add_argument("--rust-ops", type=Path)
+    parser.add_argument("--require-fleet-package", action="store_true")
     args = parser.parse_args()
-    source = command("git", "-C", REPO, "rev-parse", "HEAD").strip()
-    tree = command("git", "-C", REPO, "rev-parse", f"{source}^{{tree}}").strip()
+    if (args.rust_ops is None) != (args.release_stage is None):
+        parser.error("--release-stage and --rust-ops are required together")
+    if args.require_fleet_package and (not args.artifacts or args.artifacts[0] != "linux-arm64"):
+        parser.error("--require-fleet-package requires Linux --artifacts")
     with tempfile.TemporaryDirectory(prefix="bundle-test-", dir=args.build_dir) as temporary:
         work = Path(temporary).resolve()
+        if args.release_stage:
+            source = (args.release_stage / "source-sha").read_text().strip()
+            tree = (args.release_stage / "tree-sha").read_text().strip()
+            accept_fleet_bundle(args.ops, work, args.release_stage, source, tree, args.rust_ops)
+            return
+        source = command("git", "-C", REPO, "rev-parse", "HEAD").strip()
+        tree = command("git", "-C", REPO, "rev-parse", f"{source}^{{tree}}").strip()
         if args.artifacts:
-            actual_artifacts(args.ops, work, source, tree, args.artifacts)
+            actual_artifacts(args.ops, work, source, tree, args.artifacts, args.require_fleet_package)
         else:
             synthetic_bundles(args.ops, work, source, tree)
 

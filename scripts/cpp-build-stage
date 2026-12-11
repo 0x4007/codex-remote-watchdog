@@ -21,7 +21,8 @@ def git(*args):
 
 def revision():
     inputs = ("cpp/CMakeLists.txt", "cpp/CMakePresets.json", "cpp/cmake", "cpp/include",
-              "cpp/src", "cpp/manifest", "cpp/ops", "cpp/third_party", "scripts/cpp-build-stage")
+              "cpp/src", "cpp/manifest", "cpp/ops", "cpp/third_party", "scripts/cpp-build-stage",
+              "scripts/cpp-configure-linux-release")
     if git("status", "--porcelain", "--untracked-files=normal", "--", *inputs):
         raise ValueError("commit the C++ build inputs before recording source provenance")
     source = git("rev-parse", "--verify", "HEAD^{commit}")

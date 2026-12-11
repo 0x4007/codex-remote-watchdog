@@ -21,6 +21,7 @@
     {
       "name": "linux-arm64-release",
       "inherits": "common",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/linux-arm64-release.cmake",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
     },
     {
