@@ -124,6 +124,12 @@ if(WATCHDOG_BUILD_TESTS)
 
   add_executable(watchdog_maintenance_worker "${platform_tests}/maintenance_worker.cpp")
   target_link_libraries(watchdog_maintenance_worker PRIVATE ${platform_test_library})
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    foreach(worker IN ITEMS watchdog_platform_fixture_worker watchdog_platform_fixture_helper
+        watchdog_maintenance_worker)
+      target_sources(${worker} PRIVATE "${platform_tests}/confined_fixture_sanitizer.cpp")
+    endforeach()
+  endif()
   add_executable(watchdog_engine_integration_tests
     "${platform_tests}/main.cpp"
     "${platform_tests}/socket_fixture.cpp"
