@@ -78,8 +78,9 @@ Result<InboundFrame, RpcError> decode_frame(const Json& input) {
     if (non_null(method) != nullptr && method_name == nullptr) {
         return RpcError{RpcErrorKind::json};
     }
+    // Any jsonrpc member is a protocol violation, including an explicit null.
     InboundFrame frame{id == nullptr ? std::nullopt : id->as_u64(), method_name,
-                       params, result, std::nullopt, non_null(jsonrpc) != nullptr};
+                       params, result, std::nullopt, jsonrpc != nullptr};
     if (non_null(error) != nullptr) {
         static constexpr std::array<std::string_view, 2> error_fields{"code", "message"};
         const auto error_body = fields(*error, error_fields);

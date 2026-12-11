@@ -313,6 +313,22 @@ TEST_CASE("real_unix_upgrade_uses_localhost_without_extensions_and_preserves_rpc
     server.get();
 }
 
+TEST_CASE("jsonrpc_null_member_is_rejected_like_the_rust_protocol") {
+    UnixFixture fixture("jsonrpc.sock");
+    auto server = fixture.serve([](Peer& peer) {
+        peer.upgrade();
+        static_cast<void>(peer.read_text());
+        peer.send_text(R"({"id":1,"result":{},"jsonrpc":null})");
+    });
+    auto session = RpcSession::connect_unix(fixture.path());
+    REQUIRE(session.has_value());
+    const auto result = session->request("initialize", JsonObject{});
+    REQUIRE_FALSE(result.has_value());
+    CHECK_EQ(result.error().kind, RpcErrorKind::framing);
+    session->close();
+    server.get();
+}
+
 TEST_CASE("read_deadline_terminates_a_stalled_unix_fixture") {
     UnixFixture fixture("deadline.sock");
     auto server = fixture.serve([](Peer& peer) {
