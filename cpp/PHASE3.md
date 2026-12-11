@@ -7,7 +7,7 @@ After a restart, read this checklist and `git log --oneline` before resuming.
 
 - [x] Map the Rust modules, tests, frozen dependencies and platform boundary.
 - [x] Port credential policy, identity, bindings, promotion and access operations.
-- [ ] Port gateway health, listener evidence and recovery eligibility.
+- [x] Port gateway health, listener evidence and recovery eligibility.
 - [ ] Port the helper engine, all 17 verbs and keys-only config repair.
 - [ ] Compare the offline tests with the Rust oracle.
 - [ ] Verify Linux ARM64 Debug, Release, sanitizers and the changed-path budget.
@@ -68,6 +68,9 @@ absence. Registry discovery supplies its existing alias when present.
   broker-backed `core::RuntimePort`, checked profile-socket metadata, RPC
   descriptor admission, bounded fixed operations and executable entrypoints.
   The helper uses injected ports throughout.
+- `gateway::valid_platform_pid` mirrors the Rust target-specific PID range
+  for parsing local evidence. The platform independently verifies the selected
+  process, bound socket and destination before publication.
 - Platform owns the OS-level worker/grant assertions in
   `platform_gateway_health`, `credential_confinement`, `maintenance_confinement`,
   `gateway_reload_confinement`, `pool_repair_confinement`, `fixed_effects`

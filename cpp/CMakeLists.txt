@@ -55,3 +55,4 @@ if(WATCHDOG_BUILD_TESTS)
 endif()
 
 add_subdirectory(src/credentials)
+add_subdirectory(src/gateway)
