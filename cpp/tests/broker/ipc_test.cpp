@@ -53,19 +53,12 @@ TEST_CASE("bounded_frame_round_trip_and_descriptor_contract") {
     CHECK(rejected.error().kind == IpcErrorKind::frame_too_large);
 }
 
-TEST_CASE("wrong_descriptor_count_is_rejected_without_leaking") {
-    auto pair = FdChannel::pair();
-    REQUIRE(pair);
-    auto& [sender, receiver] = *pair;
-    const auto body = core::serialize_json(core::JsonObject{{"id", 1}, {"value", "x"}});
+template <std::size_t Count>
+void send_descriptors(const FdChannel& sender, std::string_view body,
+                      const std::array<int, Count>& files) {
     std::array<unsigned char, 4> header{0, 0, 0, static_cast<unsigned char>(body.size())};
     std::array<iovec, 2> parts{{{header.data(), header.size()},
                                 {const_cast<char*>(body.data()), body.size()}}};
-    io::UniqueFd f1(::open("/dev/null", O_RDONLY));
-    io::UniqueFd f2(::open("/dev/null", O_RDONLY));
-    REQUIRE(f1);
-    REQUIRE(f2);
-    const std::array files{f1.get(), f2.get()};
     alignas(cmsghdr) std::array<unsigned char, CMSG_SPACE(sizeof(files))> control{};
     msghdr message{};
     message.msg_iov = parts.data();
@@ -79,6 +72,18 @@ TEST_CASE("wrong_descriptor_count_is_rejected_without_leaking") {
     std::memcpy(CMSG_DATA(descriptor), files.data(), sizeof(files));
     REQUIRE(::sendmsg(sender.native_handle(), &message, MSG_NOSIGNAL)
             == static_cast<ssize_t>(header.size() + body.size()));
+}
+
+TEST_CASE("wrong_descriptor_count_is_rejected_without_leaking") {
+    auto pair = FdChannel::pair();
+    REQUIRE(pair);
+    auto& [sender, receiver] = *pair;
+    const auto body = core::serialize_json(core::JsonObject{{"id", 1}, {"value", "x"}});
+    io::UniqueFd f1(::open("/dev/null", O_RDONLY));
+    io::UniqueFd f2(::open("/dev/null", O_RDONLY));
+    REQUIRE(f1);
+    REQUIRE(f2);
+    send_descriptors(sender, body, std::array{f1.get(), f2.get()});
     const auto received = receiver.recv_json();
     REQUIRE_FALSE(received);
     CHECK(received.error().kind == IpcErrorKind::descriptor_contract);
@@ -89,6 +94,38 @@ TEST_CASE("wrong_descriptor_count_is_rejected_without_leaking") {
     REQUIRE(after);
     CHECK(next.get() == f2.get() + 1);
     CHECK(after.get() == next.get() + 1);
+}
+
+TEST_CASE("truncated_control_drops_installed_descriptors") {
+    auto pair = FdChannel::pair();
+    REQUIRE(pair);
+    auto& [sender, receiver] = *pair;
+    io::UniqueFd file(::open("/dev/null", O_RDONLY | O_CLOEXEC));
+    REQUIRE(file);
+    std::array<int, 32> files{};
+    files.fill(file.get());
+    send_descriptors(sender, "true", files);
+    const auto received = receiver.recv_json();
+    REQUIRE_FALSE(received);
+    CHECK(received.error().kind == IpcErrorKind::descriptor_contract);
+    io::UniqueFd next(::open("/dev/null", O_RDONLY));
+    REQUIRE(next);
+    CHECK(next.get() == file.get() + 1);
+}
+
+TEST_CASE("json_failure_drops_the_transferred_descriptor") {
+    auto pair = FdChannel::pair();
+    REQUIRE(pair);
+    auto& [sender, receiver] = *pair;
+    io::UniqueFd file(::open("/dev/null", O_RDONLY | O_CLOEXEC));
+    REQUIRE(file);
+    REQUIRE(sender.send_encoded("{", file.get()));
+    const auto received = receiver.recv_json();
+    REQUIRE_FALSE(received);
+    CHECK(received.error().kind == IpcErrorKind::json);
+    io::UniqueFd next(::open("/dev/null", O_RDONLY));
+    REQUIRE(next);
+    CHECK(next.get() == file.get() + 1);
 }
 
 TEST_CASE("directional_request_and_reply_limits_are_exact_and_directional") {

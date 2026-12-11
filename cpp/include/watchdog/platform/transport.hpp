@@ -1,6 +1,6 @@
 #pragma once
 
-#include "watchdog/core/runtime.hpp"
+#include "watchdog/state/router.hpp"
 
 namespace watchdog::platform {
 
@@ -19,6 +19,9 @@ inline constexpr std::string_view USAGE_URL = "https://chatgpt.com/backend-api/w
 inline constexpr std::string_view RELEASE_URL = "https://github.com/openai/codex/releases/latest";
 inline constexpr std::string_view DEFAULT_NOTIFY_TOPIC = "https://ntfy.sh/codex-update";
 inline constexpr std::string_view GATEWAY_BASE = "http://127.0.0.1:7999";
+
+inline constexpr std::string_view GATEWAY_DECISION_URL = state::GATEWAY_DECISION_ENDPOINT;
+[[nodiscard]] core::Json system_one_body(const core::RepairStateFacts& facts);
 
 struct Endpoints {
     std::string usage;

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstring>
 #include <future>
 #include <iterator>
@@ -299,9 +300,11 @@ TEST_CASE("started_canaries_prove_allow_deny_and_permission_removal" * doctest::
     const auto socket_path = (fixture.profile / "fixture.sock").string();
     sockaddr_un address{};
     REQUIRE(socket_path.size() < sizeof(address.sun_path));
+    const auto length = static_cast<socklen_t>(offsetof(sockaddr_un, sun_path) + socket_path.size() + 1);
     address.sun_family = AF_UNIX;
-    std::strcpy(address.sun_path, socket_path.c_str());
-    REQUIRE(bind(listener.get(), reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0);
+    address.sun_len = static_cast<decltype(address.sun_len)>(length);
+    std::memcpy(address.sun_path, socket_path.c_str(), socket_path.size() + 1);
+    REQUIRE(bind(listener.get(), reinterpret_cast<sockaddr*>(&address), length) == 0);
     REQUIRE(listen(listener.get(), 1) == 0);
     const auto connected = run(spec({"connect", socket_path}));
     CHECK(connected.code != 0);

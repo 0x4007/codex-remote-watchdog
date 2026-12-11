@@ -10,7 +10,7 @@ Base `b9a85ad5051588d12368c60b26e716704e1fc02e` on `cpp-port`. After a restart, 
 - [x] Port the supervisor, worker runtime and host-local socket resolution.
 - [x] Port the worker launch, Linux filter and namespaces, and macOS policies.
 - [x] Port release manifests, ABI parsing, hash verification and release selection.
-- [ ] Port HTTP transport with fixed endpoints, one deadline and per-request bounds.
+- [x] Port HTTP transport with fixed endpoints, one deadline and per-request bounds.
 - [ ] Port execution-scope resource accounting.
 - [ ] Run the Rust oracle, Debug and Release CTest, sanitizer checks and path audit.
 
@@ -203,6 +203,8 @@ Each row names the Rust case and its planned C++ suite. Fixture subprocess entri
 | `tests/platform_socket_capability.rs` | `attacker_writable_target_directory_is_refused` | Broker |
 | `tests/pool_repair_confinement.rs` | `pool_repair_child` | Confined helper integration |
 | `tests/pool_repair_confinement.rs` | `pool_repair_reads_only_the_primary_consumer_under_real_confinement` | Confined helper integration |
+| `tests/recovery_safety.rs` | `m03_maintenance_grants_are_state_only` | Confined helper integration |
+| `src/bin/watchdog-platform-canary.rs` | `broker_dispatch_requires_the_explicit_fixture_argument_and_marker` | Launch and confinement |
 | `tests/release_abi.rs` | `actual_cross_built_linux_artifacts_have_the_required_gnu_abi` | Release |
 | `tests/release_abi.rs` | `actual_macos_artifact_has_arm64_platform_and_system_dylibs` | Release |
 | `tests/release_abi.rs` | `incompatible_or_malformed_linux_fixtures_are_rejected` | Release |
@@ -227,3 +229,5 @@ The supervisor checkpoint passed 20/20 Debug CTests. A real Unix peer completed 
 The launch checkpoint passed 21/21 Debug CTests. The opt-in Linux namespace test passed all 48 assertions under rootless bubblewrap. The worker installed classic seccomp BPF with the same syscall rules as the Rust seccompiler backend. The kernel rejected new sockets, exec and namespace clone flags, permitted ordinary fork, and returned ENOSYS for clone3. A build-only negative control removed the socket rule and failed the targeted errno test. The macOS implementation selects the original immutable policy files from the verified release.
 
 The release checkpoint passed 22/22 Debug CTests, including 19 verifier cases. The schema-2 golden manifest came from the Rust fixture. Selector alias, changed policy, modified ELF or Mach-O evidence and changed binary bytes are refused. The real historical artifact tests retain their original file-presence gates. Synthetic ARM64 ELF and Mach-O fixtures exercise those ABI rules on both systems.
+
+HTTP uses the frozen I/O descriptor, ada, llhttp, OpenSSL and the system resolver (Asio when available). Offline peers exercised the original 11 transport cases, early hints, chunking, EOF-delimited and incomplete responses, header injection, TLS trust and deadlines spanning handshake and body. A common-name-only synthetic server was accepted before the SAN-only check and refused after it. All network peers were local fixtures. The tests invoked no inference, sent no real notifications and contacted no monitored host. An isolated build of this checkpoint passed 25/25 CTests, including the unchanged Rust engines behind the C++ supervisor.

@@ -9,6 +9,7 @@
 #include <charconv>
 #include <chrono>
 #include <csignal>
+#include <cstddef>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
@@ -223,13 +224,18 @@ int canary(std::span<const std::string> args) {
         failure = errno;
     } else if (operation == "connect" && operand != nullptr) {
         sockaddr_un address{};
-        if (std::strlen(operand) >= sizeof(address.sun_path)) {
+        const auto size = std::strlen(operand);
+        if (size >= sizeof(address.sun_path)) {
             return 64;
         }
+        const auto length = static_cast<socklen_t>(offsetof(sockaddr_un, sun_path) + size + 1);
         address.sun_family = AF_UNIX;
-        std::strcpy(address.sun_path, operand);
+#ifdef __APPLE__
+        address.sun_len = static_cast<decltype(address.sun_len)>(length);
+#endif
+        std::memcpy(address.sun_path, operand, size + 1);
         const UniqueFd fd(socket(AF_UNIX, SOCK_STREAM, 0));
-        result = fd ? connect(fd.get(), reinterpret_cast<sockaddr*>(&address), sizeof(address)) : -1;
+        result = fd ? connect(fd.get(), reinterpret_cast<sockaddr*>(&address), length) : -1;
         failure = result < 0 ? errno : 0;
     } else if (operation == "fd" && operand != nullptr) {
         int raw = -1;
