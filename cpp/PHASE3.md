@@ -183,3 +183,10 @@ the additive `add_subdirectory(src/helper)` in the top-level C++ build.
   and notification policy, and the controller side of the export-to-import test.
 - Phase 0 supplies configure presets only. Build and run CTest in the matching
   configured directory. macOS ARM64 execution is via the hosted CI job.
+
+## Follow-ups from Rust main after this port
+
+This bundle was cut before these Rust main commits; they are not ported here and belong to the Phase 5/6 scope.
+
+- `b5dfe41` (PR #3) and `8a21147` (PR #4): owner takeover/handover changes in credential access and inspection, helper credential operations, and broker home authorization.
+- `a7ea9d8` (PR #7), `d87fd93` (PR #9) and `d2baa7f` (PR #10): the fixed `gateway-ensure` and `gateway-restart` helper verbs, their broker operations, gateway read changes, and the VPS health-200-over-wrapped-lsof rule.

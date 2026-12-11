@@ -1,0 +1,122 @@
+{
+  "schemaVersion": 2,
+  "sourceSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "treeSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "platform": "macos-arm64",
+  "rustc": "rustc 1.86.0 (05f9846f8 2025-03-31)",
+  "compiler": "clang 21.0.0",
+  "linker": "ld64",
+  "cargoLockSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "policySha256": "a86b7f1e2a6833d9f1d73ab0eec4d55a26478167f50006e61bba76f985e70caf",
+  "abiPolicy": "watchdog-native-abi-v1:linux-arm64=elf64-le-aarch64,interp=/lib/ld-linux-aarch64.so.1,max-glibc=2.36,system-needed-only,no-rpath;macos-arm64=macho64-arm64,platform=macos,minimum-os<=host,system-dylibs-only,no-rpath",
+  "abiPolicySha256": "71d51175eb5a7a4c549c331d882596af2bd5cebff2953949627cb0d23628667d",
+  "binaries": [
+    {
+      "path": "run-controller",
+      "sha256": "719e2d8c7169816f8221a8f9b4cd8419fe2f9dd242d6457022e2835cbc38a401",
+      "bytes": 64,
+      "abi": {
+        "format": "macho",
+        "architecture": "arm64",
+        "fileType": "executable",
+        "dynamic": true,
+        "interpreter": null,
+        "needed": [],
+        "versionLibraries": [],
+        "glibcVersions": [],
+        "maxGlibc": null,
+        "otherVersionNeeds": [],
+        "rpath": [],
+        "runpath": [],
+        "macosPlatform": "macos",
+        "macosMinimumOs": "11.0",
+        "macosSdk": "27.0",
+        "macosDylibs": []
+      }
+    },
+    {
+      "path": "run-helper",
+      "sha256": "719e2d8c7169816f8221a8f9b4cd8419fe2f9dd242d6457022e2835cbc38a401",
+      "bytes": 64,
+      "abi": {
+        "format": "macho",
+        "architecture": "arm64",
+        "fileType": "executable",
+        "dynamic": true,
+        "interpreter": null,
+        "needed": [],
+        "versionLibraries": [],
+        "glibcVersions": [],
+        "maxGlibc": null,
+        "otherVersionNeeds": [],
+        "rpath": [],
+        "runpath": [],
+        "macosPlatform": "macos",
+        "macosMinimumOs": "11.0",
+        "macosSdk": "27.0",
+        "macosDylibs": []
+      }
+    },
+    {
+      "path": "watchdog-native-ops",
+      "sha256": "719e2d8c7169816f8221a8f9b4cd8419fe2f9dd242d6457022e2835cbc38a401",
+      "bytes": 64,
+      "abi": {
+        "format": "macho",
+        "architecture": "arm64",
+        "fileType": "executable",
+        "dynamic": true,
+        "interpreter": null,
+        "needed": [],
+        "versionLibraries": [],
+        "glibcVersions": [],
+        "maxGlibc": null,
+        "otherVersionNeeds": [],
+        "rpath": [],
+        "runpath": [],
+        "macosPlatform": "macos",
+        "macosMinimumOs": "11.0",
+        "macosSdk": "27.0",
+        "macosDylibs": []
+      }
+    }
+  ],
+  "files": [
+    {
+      "path": "native-cycle",
+      "sha256": "306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb",
+      "bytes": 17,
+      "executable": true
+    },
+    {
+      "path": "ops/gateway-repair-bridge.mjs",
+      "sha256": "8f5a4bd5b05dbd97f86f5d5419bb23bc536b2037b59520418c3b9aa44c4b602c",
+      "bytes": 28,
+      "executable": false
+    },
+    {
+      "path": "policies/macos/read.sb",
+      "sha256": "823412d1eacb67956220e532959f0104603057c88704863ca38e7cd188fda812",
+      "bytes": 6,
+      "executable": false
+    },
+    {
+      "path": "run-controller",
+      "sha256": "719e2d8c7169816f8221a8f9b4cd8419fe2f9dd242d6457022e2835cbc38a401",
+      "bytes": 64,
+      "executable": true
+    },
+    {
+      "path": "run-helper",
+      "sha256": "719e2d8c7169816f8221a8f9b4cd8419fe2f9dd242d6457022e2835cbc38a401",
+      "bytes": 64,
+      "executable": true
+    },
+    {
+      "path": "watchdog-native-ops",
+      "sha256": "719e2d8c7169816f8221a8f9b4cd8419fe2f9dd242d6457022e2835cbc38a401",
+      "bytes": 64,
+      "executable": true
+    }
+  ]
+}
