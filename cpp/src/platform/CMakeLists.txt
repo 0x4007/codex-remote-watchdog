@@ -3,6 +3,7 @@
 find_package(OpenSSL REQUIRED COMPONENTS SSL Crypto)
 set(platform_sources
   platform.cpp
+  resource.cpp
   entry.cpp
   launch.cpp
   transport.cpp
@@ -157,6 +158,7 @@ if(WATCHDOG_BUILD_TESTS)
 
   add_executable(watchdog_platform_tests
     "${platform_tests}/main.cpp"
+    "${platform_tests}/resource_test.cpp"
     "${platform_tests}/platform_grants_test.cpp"
     "${platform_tests}/platform_entrypoints_test.cpp")
   target_compile_definitions(watchdog_platform_tests PRIVATE

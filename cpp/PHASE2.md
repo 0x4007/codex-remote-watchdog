@@ -11,7 +11,7 @@ Base `b9a85ad5051588d12368c60b26e716704e1fc02e` on `cpp-port`. After a restart, 
 - [x] Port the worker launch, Linux filter and namespaces, and macOS policies.
 - [x] Port release manifests, ABI parsing, hash verification and release selection.
 - [x] Port HTTP transport with fixed endpoints, one deadline and per-request bounds.
-- [ ] Port execution-scope resource accounting.
+- [x] Port execution-scope resource accounting.
 - [ ] Run the Rust oracle, Debug and Release CTest, sanitizer checks and path audit.
 
 ## Module map

@@ -3,6 +3,7 @@
 #include "launch_internal.hpp"
 #include "watchdog/platform/broker.hpp"
 #include "watchdog/platform/release.hpp"
+#include "watchdog/platform/resource.hpp"
 
 #include <cstdio>
 #ifdef __APPLE__
@@ -87,6 +88,10 @@ int run_supervisor(core::ExecutionTarget target, PlatformRole role,
         return stage_failure("supervisor", unresolved);
     }
     const auto output = run_confined(std::move(*supervisor), std::move(*launch));
+    if (role == PlatformRole::controller) {
+        const auto report = resource::format_report(resource::read_self_scope()) + "\n";
+        (void)std::fwrite(report.data(), 1, report.size(), stderr);
+    }
     if (!output) {
         std::fprintf(stderr, "platform=unresolved stage=confined-run error=%s\n",
                      runtime_debug_name(output.error()));
