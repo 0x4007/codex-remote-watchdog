@@ -183,7 +183,7 @@ bool rfc3339(std::string_view text) {
         || *hour > 23 || *minute > 59 || *second > 60) {
         return false;
     }
-    const auto date = std::chrono::year(*year) / static_cast<unsigned>(*month) / static_cast<unsigned>(*day);
+    const auto date = std::chrono::year(*year) / *month / *day;
     if (!date.ok()) {
         return false;
     }
