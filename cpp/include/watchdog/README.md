@@ -17,7 +17,7 @@ boundary. Engine-facing `RuntimeError` carries only a fixed category.
 
 | Consumer needs | API |
 | --- | --- |
-| Select a supervised host | `parse_host_id`, `HostId`, `HOST_ORDER` and `host_config`. The order is VPS, Mac. `ExecutionTarget::local_pi()` represents internal Pi work. |
+| Select a supervised host | `parse_host_id`, `HostId`, `HOST_ORDER` and `host_config`. The ordered wire IDs are `vps`, `mac`. `ExecutionTarget::local_pi()` represents internal Pi work. |
 | Resolve an immutable release | `ReleasePin::make(git_sha, policy_sha256, target)`, `release_root`, `resolve_native_release`, `NativeIdentity::compatible_with`. The resolver checks path ancestry and entry types under the caller's trusted home. The platform verifies hashes, permissions and the selected target. |
 | Identify an account | `accounts::AccountRegistry::discover(home, state_root)` returns active `accounts::Profile` records. Use their validated `ProfileId`, actual paths and silence flags. This includes the primary-directory alias. |
 | Describe helper authority | `ALL_VERBS`, `as_str`, `parse_verb`, `verb_needs`, `permissions_for`. Dispatch order and need order are part of the capability report. |

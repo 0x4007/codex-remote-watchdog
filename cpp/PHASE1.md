@@ -42,7 +42,7 @@ uses the gateway decisions route and a 0.60 action threshold.
 - [x] Run the focused Rust oracle and export synthetic wire fixtures.
 - [x] Record the Rust to C++ test mapping.
 - [x] Document the frozen interfaces for the three consuming phases.
-- [ ] Verify Debug and Release, inspect compiler warnings, whitespace and changed paths.
+- [x] Verify Debug and Release, inspect compiler warnings, whitespace and changed paths.
 
 ## Needed from Phase 0 owner
 
@@ -52,7 +52,7 @@ and runs CTest by directory. Matching build/test presets would also enable
 sanitizer preset.
 
 Linux uses the system OpenSSL development package. For an image without it,
-add `libssl-dev` to the existing `apt-get install` line in the Linux job.
+the Linux job's install command is `sudo apt-get install -y cmake ninja-build g++ libssl-dev`.
 The macOS socket adapter can use CommonCrypto from the SDK. Subsequent phases
 can link `watchdog_asio` when standalone Asio is installed (`libasio-dev` on
 Ubuntu or `brew install asio` on macOS).
@@ -65,6 +65,13 @@ records the archive URL, version, SHA-256 and source selection in
 Debug and Release dependency builds passed the 15 existing CTests. A local
 consumer compiled all four public headers and exercised URL parsing, HTTP
 parser initialization, JSON parsing and TOML parsing in memory.
+
+| Target | Pinned source | Consumer header |
+| --- | --- | --- |
+| `watchdog_simdjson` | simdjson v3.12.3 | `<simdjson.h>` |
+| `watchdog_ada` | ada v3.2.7 | `<ada.h>` |
+| `watchdog_llhttp` | llhttp release/v9.3.0 | `<llhttp.h>` |
+| `watchdog_tomlplusplus` | toml++ v3.4.0 | `<toml++/toml.hpp>` |
 
 ## Rust oracle
 
@@ -198,3 +205,48 @@ operation. Their outcome assertions belong to the listed consumer phase.
 | `platform_broker`, `platform_grants`, `ipc_reply`, `platform_entrypoints`, `platform_gateway_health`, `platform_socket_capability` and inline platform tests | Role/nonce authorization, bounded transport replies, worker isolation, entrypoints and descriptor transfer. The shared verb table, helper call, identity, reply caps and Unix stream upgrade have offline foundation coverage. |
 | `confinement_linux`, `confinement_macos`, `credential_confinement`, `gateway_reload_confinement`, `maintenance_confinement`, `pool_repair_confinement`, `fixed_effects` | Enforced host permission sets and actual fixed effects, including controller-role lock grants. |
 | `platform_release`, `release_abi` | Artifact verification, ABI checks and release selection. Foundation covers pins, ancestry and target-specific helper paths. |
+
+## Final verification
+
+Linux ARM64, CMake 4.5.1 and Ninja built all three libraries and the four
+Phase 0 programs. The 15 Phase 0 CTest entries and all three foundation
+entries passed. The foundation entries ran 31 core, 45 state and 23 I/O
+doctest cases. The Rust oracle selectors above passed 80 tests.
+
+| Local configuration | Result |
+| --- | --- |
+| GCC 16.0.1 / libstdc++, ARM64 Debug and Release presets | 18/18 CTests in each configuration. All 30 foundation compilation commands carried `-std=c++20 -Wall -Wextra -Wshadow -Wconversion -Werror`. Both builds were warning-free. |
+| GCC 13.4.0 / libstdc++, Debug and Release | 18/18 CTests in each configuration. A separate Release build with `WATCHDOG_BUILD_TESTS=OFF` built the libraries and programs. |
+| Clang 21.1.8 / libc++ 21, Debug with AddressSanitizer and UndefinedBehaviorSanitizer | 18/18 CTests. |
+| macOS ARM64 | Runtime verification awaits the hosted CI job after a push. |
+
+The preset verification commands from `cpp/` were
+
+```sh
+for profile in linux-arm64-debug linux-arm64-release; do
+  CXX=g++-16 cmake --preset "$profile" &&
+    cmake --build "build/$profile" --parallel 2 &&
+    ctest --test-dir "build/$profile" --output-on-failure || exit 1
+done
+```
+
+The Clang build additionally used `-stdlib=libc++` for C++ and
+`-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer`
+for C and C++. Offline differential checks matched the Rust serializer on
+4,007 numeric and scalar inputs and 5,123 structural, Unicode and malformed
+inputs. The tracked verb table, probe, state, request and notification
+fixtures also compare the exact serialized bytes.
+
+Build-only negative controls exercised the Cycle service-read need, active
+profile validation precedence, unknown-field equality, both OS locks, child
+group cleanup, descriptor isolation and the supplied Unix stream check.
+Removing each guard made its targeted test fail. State and notification
+fixtures exercised contention with independent callers and a killed cycle
+lock owner.
+
+Each of the three library commits was built and tested from its staged
+source tree. The base-to-head path audit found only the assigned paths. All 68
+vendored source and license files matched their release archives byte for
+byte. The authored diff passed `git diff --check`. The upstream generated
+`llhttp.c` contains 146 lines with trailing whitespace and retains its
+original bytes.
