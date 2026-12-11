@@ -1,4 +1,4 @@
-//! Helper boundary and complete retained 17-verb engine.
+//! Helper boundary and complete retained 19-verb engine.
 //!
 //! `HelperScope` is a test seam and a copy of already-validated launch data; it
 //! is not a trusted production constructor. Production dispatch always begins
@@ -226,6 +226,8 @@ where
         HelperInvocation::GatewayPoolRepair => {
             Ok(credential_ops::gateway_pool_repair(scope, request.stdin, runtime, clock).await)
         }
+        HelperInvocation::GatewayEnsure => Ok(gateway_ops::gateway_ensure(scope, runtime).await),
+        HelperInvocation::GatewayRestart => Ok(gateway_ops::gateway_restart(scope, runtime).await),
     }
 }
 

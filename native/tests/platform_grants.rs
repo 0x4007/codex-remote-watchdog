@@ -39,7 +39,7 @@ fn helper_grant(verb: Verb) -> WorkerGrant {
 }
 
 #[test]
-fn all_seventeen_verbs_get_only_their_declared_endpoint_and_fixed_families() {
+fn all_nineteen_verbs_get_only_their_declared_endpoint_and_fixed_families() {
     for verb in ALL_VERBS {
         let grant = helper_grant(verb);
         let needs = verb_needs(verb);
@@ -68,6 +68,13 @@ fn all_seventeen_verbs_get_only_their_declared_endpoint_and_fixed_families() {
             !grant.allows_fixed(FixedOperationKind::PublishBoundSocket) || verb == Verb::Recover
         );
         assert!(!grant.allows_fixed(FixedOperationKind::BoundSocketRead) || verb == Verb::Recover);
+        assert!(
+            !grant.allows_fixed(FixedOperationKind::GatewayEnsureStart)
+                || verb == Verb::GatewayEnsure
+        );
+        assert!(
+            !grant.allows_fixed(FixedOperationKind::GatewayRestart) || verb == Verb::GatewayRestart
+        );
     }
 }
 

@@ -57,6 +57,9 @@ pub(super) fn supported(operation: &FixedOperation) -> bool {
             | FixedOperation::NativeRemoteStop { .. }
             | FixedOperation::GatewayListenerRead
             | FixedOperation::GatewayJobRead
+            | FixedOperation::GatewayUnitRead
+            | FixedOperation::GatewayEnsureStart
+            | FixedOperation::GatewayRestart
             | FixedOperation::MacGatewayDefinitionReload
             | FixedOperation::BoundSocketRead { .. }
             | FixedOperation::PublishBoundSocket { .. }
@@ -71,6 +74,9 @@ fn supported_pair(operation: &FixedOperation, phase: FixedFixturePhase) -> bool 
         FixedOperation::VersionRead { .. }
         | FixedOperation::GatewayListenerRead
         | FixedOperation::GatewayJobRead
+        | FixedOperation::GatewayUnitRead
+        | FixedOperation::GatewayEnsureStart
+        | FixedOperation::GatewayRestart
         | FixedOperation::BoundSocketRead { .. } => phase == Main,
         FixedOperation::NativeRemoteEnable { profile }
         | FixedOperation::NativeRemoteRecover { profile }

@@ -84,7 +84,7 @@ NetworkRequest::Notify { request }
 NetworkRequest::GatewayRead { kind }
 ```
 
-`GatewayReadKind` is limited to `Models`, `AuthStatus`, `AdminIdentity`, `AdminCapacity`, and `UpstreamHealth`. Request data cannot select a destination, URL, credential key, topic, environment value, or sandbox profile. `HttpReply` retains status, bounded body, safe `Location`/`Content-Type` headers, and truncation. `NETWORK_DEADLINE` is the existing 25-second process upper bound; a 100 ms virtual value remains test-only.
+`GatewayReadKind` is limited to `Models`, `AuthStatus`, `Health`, `AdminIdentity`, `AdminCapacity`, and `UpstreamHealth`. Request data cannot select a destination, URL, credential key, topic, environment value, or sandbox profile. `HttpReply` retains status, bounded body, safe `Location`/`Content-Type` headers, and truncation. `NETWORK_DEADLINE` is the existing 25-second process upper bound; a 100 ms virtual value remains test-only.
 
 Closed fixed operations:
 
@@ -98,6 +98,9 @@ CodexUpdate
 DaemonLauncher(Start|Stop|Restart|Kickstart)
 GatewayListenerRead
 GatewayJobRead
+GatewayUnitRead
+GatewayEnsureStart
+GatewayRestart
 BoundSocketRead { daemon_pid }
 PublishBoundSocket { daemon_pid, VerifiedSocketPath }
 MacGatewayDefinitionReload
@@ -144,15 +147,15 @@ pub async fn dispatch<R: RuntimePort, C: Clock>(
 ) -> Result<HelperEnvelope, HelperError>
 ```
 
-`CycleSummary` contains safe run metadata only. `ControllerError` and `HelperError` contain fixed categories; they never carry auth bytes or raw host output. The controller owns state/cadence/repair/notification behavior. The helper owns all 17 verb bodies. Platform owns real effects, binary assembly, and confinement. The real export→controller parser→import regression remains part of the shared library test set.
+`CycleSummary` contains safe run metadata only. `ControllerError` and `HelperError` contain fixed categories; they never carry auth bytes or raw host output. The controller owns state/cadence/repair/notification behavior. The helper owns all 19 verb bodies. Platform owns real effects, binary assembly, and confinement. The real export→controller parser→import regression remains part of the shared library test set.
 
-`HelperContext` is private-constructed inside the platform subtree and carries fixed target/home, pinned release and protocol identity, enforced capability set, and the selected invocation. It cannot be decoded from remote JSON or manufactured by an engine. `HelperRequest` limits stdin to 256 KiB. Controller accepts no external arguments; helper accepts exactly the existing 17-verb grammar and no eighteenth verb.
+`HelperContext` is private-constructed inside the platform subtree and carries fixed target/home, pinned release and protocol identity, enforced capability set, and the selected invocation. It cannot be decoded from remote JSON or manufactured by an engine. `HelperRequest` limits stdin to 256 KiB. Controller accepts no external arguments; helper accepts exactly the existing 19-verb grammar and no twentieth verb.
 
 Platform startup roles are `Controller`, `Helper`, `Supervisor`, and `Worker`. An unresolved backend has exit code 78 and no unconfined retry.
 
 ## State, scheduling, and notification compatibility
 
-Schema version 1 remains additive. The new `repairAttempts` map is keyed by `<host>:<fixed-fault>` with `lastMs`, `runner`, `outcome`, and retained unknown fields. `FixedRepairFault` is exactly `pool-dead-slot`, `helper-error`, `repeated-probe-failure`, and `relay-errored`; gateway outage is alert-only and is not an automatic restart fault.
+Schema version 1 remains additive. The new `repairAttempts` map is keyed by `<host>:<fixed-fault>` with `lastMs`, `runner`, `outcome`, and retained unknown fields. `FixedRepairFault` is exactly `pool-dead-slot`, `helper-error`, `repeated-probe-failure`, and `relay-errored`. A confirmed down gateway (`Unavailable`, `JobUnknown`, or non-200 `/health`) keeps separate host fields: `gatewayUnhealthyCycles`, the one-hour `gatewayEnsureAttemptMs`, the six-hour `gatewayRestartAttemptMs`, `gatewayEnsurePending`, `gatewayEnsureDetail`, and `gatewayUnitState`. A confirmed inactive/failed unit is started by `gateway-ensure` only on the second consecutive unobservable cycle and after a durable reservation; an active unit that still fails health for three consecutive cycles may be restarted by `gateway-restart` at most once per six hours. Both alerts are separate from the generic outage report and its delivery ledger. Deployment grace remains one cadence.
 
 When `repairAttempts` is absent and legacy `repairAgent.lastMs` is valid, load seeds the fixed host/fault keys once with that timestamp. The existing one-hour window remains per key; later attempts affect one key only. The legacy `repairAgent` object is retained unchanged for rollback/audit. Unknown state fields remain preserved. Fresh `credentialAlerts` and `refreshAttempts` serialize as explicit empty maps; the additive repair map is omitted until initial migration.
 
@@ -162,7 +165,7 @@ Repair attempts are saved before decision/helper/attempt-notification effects; f
 
 ## Listener capability mapping
 
-Cycle declares `ServiceRead` in addition to its existing read/socket/binary needs. `GatewayListenerRead` and `GatewayJobRead` each require exactly `ServiceRead`; this is read-only lsof/launchctl inspection and never a service mutation. `MacGatewayDefinitionReload` continues to require `ServiceTools`. A pure negative control removes `ServiceRead` and proves both listener operations are denied.
+Cycle declares `ServiceRead` in addition to its existing read/socket/binary needs. `GatewayListenerRead`, `GatewayJobRead`, and `GatewayUnitRead` each require exactly `ServiceRead`; this is read-only lsof/launchctl/systemctl inspection and never a service mutation. `GatewayEnsureStart` and `GatewayRestart` require exactly `ServiceTools` and are reachable only from the dedicated `gateway-ensure` and `gateway-restart` verbs. `MacGatewayDefinitionReload` continues to require `ServiceTools`. A pure negative control removes `ServiceRead` and proves the listener operations are denied.
 
 Recover uses separate `BoundSocketRead { daemon_pid }` authority instead of widening cycle. Lsof process records bind the exact PID independently of the validated directory marker, with ambiguous or malformed evidence refused. A valid PID gets discovery and guarded publication even when its alias dangles; unknown discovery preserves that alias. The no-PID fallback may clear only after broker proof of exact target absence and an unchanged owned link. Recovery completes only after connected relay readback; initialize alone is insufficient. Disabled/errored enablement keeps cooldown and a complete known-idle gate, refusing nonterminal or unknown thread lists. Missing/unknown owner sockets defer native refresh before launch; existing serving-home/account checks remain. Matching-platform synthetic acceptance does not claim live daemon repair.
 
@@ -177,7 +180,7 @@ Secret-bearing `ExternalTokens`, `ExternalAuth`, `AccessEnvelope`, `HelperReques
 ## Later work and unresolved gates
 
 - C implements the full retained controller cycle and accepted C surface.
-- H implements all 17 helper verbs, credential identity/CAS/native ownership, gateway facts, and access-only behavior.
+- H implements all 19 helper verbs, credential identity/CAS/native ownership, gateway facts, and access-only behavior.
 - P implements real bubblewrap/seccomp or Seatbelt enforcement, RPC capability transport, process supervision, binaries, resource scope, packaging, release selection, and platform negative controls.
 - `BoundSocketRead` and `PublishBoundSocket` are implemented with supervisor-owned PID/current-lsof revalidation, exact destination ownership/type and concurrent-change guards, and recovery RPC readback. Selected-profile fixed effects and the Primary-only repair fallback are covered by focused fixtures. The controller-launched VPS wrapper retains the eight baseline-selected verbs around the entire remote supervisor; started write/deny/removal and nested-engine controls passed. This preserves v7 and adds no sandbox inside managed Codex, updater, service-manager or SSH descendants.
 - No unresolved backend may report success. No engine may run unconfined as a fallback.

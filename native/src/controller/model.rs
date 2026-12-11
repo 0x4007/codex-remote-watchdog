@@ -434,6 +434,14 @@ pub(crate) fn parse_gateway(value: &Value) -> Option<GatewayEvaluation> {
         .get("listener")
         .and_then(|value| serde_json::from_value::<GatewayListenerState>(value.clone()).ok())
         .unwrap_or(GatewayListenerState::Unknown);
+    let health = object
+        .get("health")
+        .and_then(Value::as_u64)
+        .and_then(|value| u16::try_from(value).ok());
+    let unit_state = object
+        .get("unitState")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
     let auth = object.get("auth").and_then(parse_gateway_auth_facts);
     let mut extra = object.clone();
     for key in [
@@ -441,6 +449,8 @@ pub(crate) fn parse_gateway(value: &Value) -> Option<GatewayEvaluation> {
         "applicable",
         "reachable",
         "listener",
+        "health",
+        "unitState",
         "auth",
         "plistTrusted",
         "jobFailedOrNotRunning",
@@ -456,6 +466,8 @@ pub(crate) fn parse_gateway(value: &Value) -> Option<GatewayEvaluation> {
         applicable,
         reachable,
         listener,
+        health,
+        unit_state,
         auth,
         plist_trusted: object.get("plistTrusted").and_then(Value::as_bool),
         job_failed_or_not_running: object.get("jobFailedOrNotRunning").and_then(Value::as_bool),

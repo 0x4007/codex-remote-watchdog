@@ -194,13 +194,17 @@ impl Transport {
         let body_limit = NetworkRequest::GatewayRead { kind }.max_reply_body_bytes();
         let path = match kind {
             GatewayReadKind::Models | GatewayReadKind::AuthStatus => "/v1/models",
+            GatewayReadKind::Health => "/health",
             GatewayReadKind::AdminIdentity => "/admin/providers/codex/overage-usage",
             GatewayReadKind::AdminCapacity => "/admin/providers/capacity",
             GatewayReadKind::UpstreamHealth => "/health/upstream",
         };
         let url = join_fixed(&self.endpoints.gateway, path)?;
         let mut builder = self.client.get(url).header(ACCEPT, "application/json");
-        if !matches!(kind, GatewayReadKind::Models | GatewayReadKind::AuthStatus) {
+        if !matches!(
+            kind,
+            GatewayReadKind::Models | GatewayReadKind::AuthStatus | GatewayReadKind::Health
+        ) {
             let token = self
                 .endpoints
                 .gateway_admin_token

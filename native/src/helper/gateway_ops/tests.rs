@@ -573,3 +573,196 @@ fn auth_health_detail_mapping_is_closed() {
         assert_eq!(auth_health_cause(&health), expected);
     }
 }
+
+struct ServiceRuntime {
+    outputs: VecDeque<Result<ProcessOutput, RuntimeError>>,
+    calls: Vec<FixedOperation>,
+}
+
+impl ServiceRuntime {
+    fn new(outputs: Vec<Result<ProcessOutput, RuntimeError>>) -> Self {
+        Self {
+            outputs: outputs.into(),
+            calls: Vec::new(),
+        }
+    }
+}
+
+impl RuntimePort for ServiceRuntime {
+    fn run_helper(
+        &mut self,
+        _target: ExecutionTarget,
+        _invocation: HelperInvocation,
+        _stdin: Option<Vec<u8>>,
+        _deadline: Duration,
+    ) -> impl Future<Output = Result<HelperRun, RuntimeError>> + Send {
+        async { Err(RuntimeError::Denied) }
+    }
+
+    fn network(
+        &mut self,
+        _request: NetworkRequest,
+    ) -> impl Future<Output = Result<HttpReply, RuntimeError>> + Send {
+        async { Err(RuntimeError::Denied) }
+    }
+
+    fn rpc(
+        &mut self,
+        _profile: crate::ProfileId,
+    ) -> impl Future<Output = Result<RpcSession, RuntimeError>> + Send {
+        async { Err(RuntimeError::Denied) }
+    }
+
+    fn fixed_operation(
+        &mut self,
+        operation: FixedOperation,
+    ) -> impl Future<Output = Result<ProcessOutput, RuntimeError>> + Send {
+        self.calls.push(operation);
+        let result = self
+            .outputs
+            .pop_front()
+            .unwrap_or(Err(RuntimeError::Denied));
+        async move { result }
+    }
+}
+
+fn service_output(code: i32, stdout: &str) -> Result<ProcessOutput, RuntimeError> {
+    Ok(ProcessOutput {
+        code: Some(code),
+        timed_out: false,
+        stdout: stdout.as_bytes().to_vec(),
+        stderr: Vec::new(),
+        stdout_truncated: false,
+        stderr_truncated: false,
+        duration_ms: 1,
+    })
+}
+
+fn service_scope(target: ExecutionTarget, invocation: HelperInvocation) -> HelperScope {
+    let home = match target {
+        ExecutionTarget::Remote(HostId::Mac) => PathBuf::from("/Users/nv"),
+        ExecutionTarget::Remote(HostId::Vps) => PathBuf::from("/home/codex"),
+        ExecutionTarget::LocalPi => PathBuf::from("/home/pi"),
+    };
+    HelperScope::fixture(
+        target,
+        home,
+        invocation.clone(),
+        crate::verb::verb_needs(invocation.verb()).iter().copied(),
+    )
+}
+
+fn running_job() -> Result<ProcessOutput, RuntimeError> {
+    service_output(
+        0,
+        "state = running\npath = /Users/nv/Library/LaunchAgents/com.ubiquity.ai.local.plist\nlast exit code = 0\narguments = {\n/usr/bin/x\n}\n",
+    )
+}
+
+fn stopped_job() -> Result<ProcessOutput, RuntimeError> {
+    service_output(
+        0,
+        "state = spawn scheduled\npath = /Users/nv/Library/LaunchAgents/com.ubiquity.ai.local.plist\nlast exit code = 1\narguments = {\n/usr/bin/x\n}\n",
+    )
+}
+
+#[tokio::test]
+async fn vps_inactive_unit_starts_once_with_the_fixed_verb() {
+    let target = ExecutionTarget::Remote(HostId::Vps);
+    let invocation = HelperInvocation::GatewayEnsure;
+    let mut runtime = ServiceRuntime::new(vec![
+        service_output(0, "inactive\n"),
+        service_output(0, ""),
+        service_output(0, "active\n"),
+    ]);
+    let result = gateway_ensure(&service_scope(target, invocation), &mut runtime).await;
+    assert_eq!(result.ok, Some(true));
+    assert_eq!(result.fields["result"], "started");
+    assert_eq!(result.fields["action"], "start");
+    assert_eq!(result.fields["activeState"], "active");
+    assert_eq!(
+        runtime.calls,
+        [
+            FixedOperation::GatewayUnitRead,
+            FixedOperation::GatewayEnsureStart,
+            FixedOperation::GatewayUnitRead,
+        ]
+    );
+}
+
+#[tokio::test]
+async fn vps_active_unit_is_running_and_is_never_restarted() {
+    let target = ExecutionTarget::Remote(HostId::Vps);
+    let invocation = HelperInvocation::GatewayEnsure;
+    let mut runtime = ServiceRuntime::new(vec![service_output(0, "active\n")]);
+    let result = gateway_ensure(&service_scope(target, invocation), &mut runtime).await;
+    assert_eq!(result.ok, Some(true));
+    assert_eq!(result.fields["result"], "running");
+    assert_eq!(result.fields["action"], "none");
+    assert_eq!(runtime.calls, [FixedOperation::GatewayUnitRead]);
+}
+
+#[tokio::test]
+async fn mac_running_job_is_running_and_is_never_kicked() {
+    let target = ExecutionTarget::Remote(HostId::Mac);
+    let invocation = HelperInvocation::GatewayEnsure;
+    let mut runtime = ServiceRuntime::new(vec![running_job()]);
+    let result = gateway_ensure(&service_scope(target, invocation), &mut runtime).await;
+    assert_eq!(result.ok, Some(true));
+    assert_eq!(result.fields["result"], "running");
+    assert_eq!(result.fields["action"], "none");
+    assert_eq!(runtime.calls, [FixedOperation::GatewayJobRead]);
+}
+
+#[tokio::test]
+async fn mac_stopped_job_is_kickstarted_and_verified() {
+    let target = ExecutionTarget::Remote(HostId::Mac);
+    let invocation = HelperInvocation::GatewayEnsure;
+    let mut runtime =
+        ServiceRuntime::new(vec![stopped_job(), service_output(0, ""), running_job()]);
+    let result = gateway_ensure(&service_scope(target, invocation), &mut runtime).await;
+    assert_eq!(result.ok, Some(true));
+    assert_eq!(result.fields["result"], "started");
+    assert_eq!(result.fields["action"], "start");
+    assert_eq!(result.fields["activeState"], "active");
+    assert_eq!(
+        runtime.calls,
+        [
+            FixedOperation::GatewayJobRead,
+            FixedOperation::GatewayEnsureStart,
+            FixedOperation::GatewayJobRead,
+        ]
+    );
+}
+
+#[tokio::test]
+async fn restart_refuses_an_inactive_unit_without_touching_it() {
+    let target = ExecutionTarget::Remote(HostId::Vps);
+    let invocation = HelperInvocation::GatewayRestart;
+    let mut runtime = ServiceRuntime::new(vec![service_output(0, "inactive\n")]);
+    let result = gateway_restart(&service_scope(target, invocation), &mut runtime).await;
+    assert_eq!(result.ok, Some(false));
+    assert_eq!(result.fields["result"], "not-active");
+    assert_eq!(result.fields["action"], "none");
+    assert_eq!(runtime.calls, [FixedOperation::GatewayUnitRead]);
+}
+
+#[tokio::test]
+async fn restart_kickstarts_an_active_mac_job_once() {
+    let target = ExecutionTarget::Remote(HostId::Mac);
+    let invocation = HelperInvocation::GatewayRestart;
+    let mut runtime =
+        ServiceRuntime::new(vec![running_job(), service_output(0, ""), running_job()]);
+    let result = gateway_restart(&service_scope(target, invocation), &mut runtime).await;
+    assert_eq!(result.ok, Some(true));
+    assert_eq!(result.fields["result"], "restarted");
+    assert_eq!(result.fields["action"], "restart");
+    assert_eq!(
+        runtime.calls,
+        [
+            FixedOperation::GatewayJobRead,
+            FixedOperation::GatewayRestart,
+            FixedOperation::GatewayJobRead,
+        ]
+    );
+}

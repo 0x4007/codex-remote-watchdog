@@ -585,6 +585,9 @@ fn invocation(verb: Verb) -> HelperInvocation {
         Verb::ConfigEnsure => HelperInvocation::ConfigEnsure,
         Verb::GatewayReload => HelperInvocation::GatewayReload,
         Verb::GatewayPool => HelperInvocation::GatewayPool,
+        Verb::GatewayEnsure | Verb::GatewayRestart => {
+            unreachable!("gateway service verbs are not repair-router actions")
+        }
         Verb::Validate | Verb::RefreshProfile | Verb::Export | Verb::Import => {
             unreachable!("parameterized verb is not a fixed repair action")
         }

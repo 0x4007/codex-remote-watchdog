@@ -456,6 +456,7 @@ impl Supervisor {
                 let kind = match kind.as_str() {
                     "models" => GatewayReadKind::Models,
                     "auth-status" => GatewayReadKind::AuthStatus,
+                    "health" => GatewayReadKind::Health,
                     "admin-identity" => GatewayReadKind::AdminIdentity,
                     "admin-capacity" => GatewayReadKind::AdminCapacity,
                     "upstream-health" => GatewayReadKind::UpstreamHealth,
@@ -608,6 +609,39 @@ impl Supervisor {
             }
             BrokerRequest::FixedGatewayJobRead => {
                 let operation = FixedOperation::GatewayJobRead;
+                self.fixed_allowed(&operation)?;
+                let output = self.execute_fixed(&operation).await?;
+                Ok((
+                    BrokerResponse::Process {
+                        output: output.into(),
+                    },
+                    None,
+                ))
+            }
+            BrokerRequest::FixedGatewayUnitRead => {
+                let operation = FixedOperation::GatewayUnitRead;
+                self.fixed_allowed(&operation)?;
+                let output = self.execute_fixed(&operation).await?;
+                Ok((
+                    BrokerResponse::Process {
+                        output: output.into(),
+                    },
+                    None,
+                ))
+            }
+            BrokerRequest::FixedGatewayEnsureStart => {
+                let operation = FixedOperation::GatewayEnsureStart;
+                self.fixed_allowed(&operation)?;
+                let output = self.execute_fixed(&operation).await?;
+                Ok((
+                    BrokerResponse::Process {
+                        output: output.into(),
+                    },
+                    None,
+                ))
+            }
+            BrokerRequest::FixedGatewayRestart => {
+                let operation = FixedOperation::GatewayRestart;
                 self.fixed_allowed(&operation)?;
                 let output = self.execute_fixed(&operation).await?;
                 Ok((
