@@ -68,6 +68,16 @@ Json reservation(const state::HostState& host) {
     };
 }
 
+Json notification_receipts(const state::WatchdogPaths& paths) {
+    const auto path = paths.root / "notification-cooldowns.json";
+    if (!std::filesystem::exists(path)) return nullptr;
+    std::ifstream input(path);
+    const std::string bytes{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+    const auto ledger = core::parse_json(bytes);
+    require(ledger.has_value(), "notification receipt readback failed");
+    return *ledger;
+}
+
 Json project_gateway(const Json& evaluation) {
     JsonObject fields;
     for (const auto key : {"status", "listener", "health", "unitState"}) {
@@ -85,7 +95,8 @@ public:
         : fixtures_(fixtures), cycle_(cycle), store_(store), home_(home), clock_(clock) {}
 
     core::Result<core::HelperRun, core::RuntimeError> run_helper(
-        core::ExecutionTarget target, const core::HelperRequest& request, std::chrono::milliseconds) override {
+        core::ExecutionTarget target, const core::HelperRequest& request,
+        std::chrono::milliseconds deadline) override {
         require(!request.stdin_bytes(), "unexpected helper stdin");
         const auto verb = request.invocation().verb();
         if (verb == core::Verb::inspect && !target.remote_host()) {
@@ -93,12 +104,16 @@ public:
         }
         const auto host = core::as_str(target);
         require(target.remote_host().has_value(), "unexpected local invocation");
-        const auto scope = helper::HelperScope::fixture(target, home_, request.invocation(), core::verb_needs(verb));
+        const auto* older = cycle_.get("olderHelper");
+        const bool older_helper = older && text(*older) == host;
         if (verb == core::Verb::cycle) {
             Json envelope = *cycle_.get("cycleEnvelope");
             core::set(*envelope.as_object(), "host", host);
+            if (older_helper) core::set(*envelope.as_object(), "verbs", *cycle_.get("olderHelperVerbs"));
             Json evaluation = *cycle_.get("gateway")->get(host);
             if (host == "vps" && cycle_.get("vpsObservation")) {
+                const auto scope = helper::HelperScope::fixture(target, home_, request.invocation(),
+                                                                core::verb_needs(verb));
                 arm(host, "vpsObservation");
                 evaluation = gateway::to_json(helper::host_gateway_evaluation(scope, *this));
                 observation = project_gateway(evaluation);
@@ -117,6 +132,13 @@ public:
         const auto timestamp = verb == core::Verb::gateway_ensure
             ? state.gateway_ensure_attempt_ms : state.gateway_restart_attempt_ms;
         require(timestamp == clock_.wall_ms(), "helper ran before the reservation was persisted");
+        // At 26daf19a, run-helper returned 64 with empty output on an unknown verb.
+        const int exit_code = older_helper ? 64 : 0;
+        operations.emplace_back(JsonObject{{"host", host}, {"helper", core::as_str(verb)},
+                                           {"deadlineMs", deadline.count()}, {"exitCode", exit_code}});
+        if (older_helper) return core::HelperRun::from_process(output(exit_code, {}));
+
+        const auto scope = helper::HelperScope::fixture(target, home_, request.invocation(), core::verb_needs(verb));
         arm(host, std::string(host) + "Fixed");
         auto response = helper::run_scope(scope, request, *this, clock_);
         disarm();
@@ -127,8 +149,15 @@ public:
     core::Result<core::HttpReply, core::RuntimeError> network(const core::NetworkRequest& request) override {
         if (const auto* read = std::get_if<core::network::GatewayRead>(&request)) {
             require(queue_name_ == "vpsObservation", "unexpected gateway network read");
-            if (read->kind == core::GatewayReadKind::auth_status) return core::HttpReply{401, {}, {}, false};
-            if (read->kind == core::GatewayReadKind::health) return core::HttpReply{200, {}, {}, false};
+            if (read->kind == core::GatewayReadKind::auth_status) {
+                operations.emplace_back(JsonObject{{"host", host_}, {"gatewayRead", "auth-status"}});
+                return core::HttpReply{401, {}, {}, false};
+            }
+            if (read->kind == core::GatewayReadKind::health) {
+                operations.emplace_back(JsonObject{{"host", host_}, {"gatewayRead", "health"}});
+                const auto health = *cycle_.get("gateway")->get(host_)->get("health")->as_i64();
+                return core::HttpReply{static_cast<std::uint16_t>(health), {}, {}, false};
+            }
         }
         if (const auto* notify = std::get_if<core::network::Notify>(&request)) {
             alerts.push_back(core::to_json(notify->request));
@@ -158,6 +187,7 @@ public:
         require(!label.empty() && queue_ && next_ < queue_->size(), "unexpected typed fixed operation");
         const auto& operation = *(*queue_)[next_++].as_array();
         require(text(operation[0]) == label, "typed fixed operation out of order");
+        operations.emplace_back(JsonObject{{"host", host_}, {"fixed", label}});
         if (label == "start" || label == "restart") {
             effects.emplace_back(host_ + ":" + std::string(label));
         }
@@ -167,6 +197,7 @@ public:
 
     JsonArray alerts;
     JsonArray effects;
+    JsonArray operations;
     Json observation;
 
 private:
@@ -200,7 +231,7 @@ Json decisions(const controller::CycleSummary& summary) {
     JsonArray result;
     for (const auto& event : summary.events) {
         if (event.action.starts_with("gateway-ensure") || event.action.starts_with("gateway-restart") ||
-            event.action.starts_with("gateway-outage")) {
+            event.action.starts_with("gateway-outage") || event.action == "helper-capability") {
             result.push_back(controller::to_json(event));
         }
     }
@@ -238,7 +269,9 @@ int main() try {
         require(persisted.has_value(), "cycle state readback failed");
         traces.emplace_back(JsonObject{
             {"name", *cycle.get("name")}, {"decisions", decisions(*summary)}, {"effects", std::move(transport.effects)},
+            {"operations", std::move(transport.operations)}, {"overall", summary->overall_status},
             {"alerts", std::move(transport.alerts)}, {"suppressed", summary->notifications_suppressed},
+            {"receipts", notification_receipts(store.paths())},
             {"vpsObservation", std::move(transport.observation)},
             {"vps", reservation(persisted->hosts.vps)}, {"mac", reservation(persisted->hosts.mac)},
         });

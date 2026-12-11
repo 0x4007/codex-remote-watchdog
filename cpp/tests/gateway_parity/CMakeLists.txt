@@ -32,3 +32,6 @@ add_test(NAME controller.gateway_rust_parity COMMAND "${Python3_EXECUTABLE}" -B
   "${CMAKE_CURRENT_SOURCE_DIR}/compare.py" $<TARGET_FILE:watchdog_gateway_cpp_peer>
   "${rust_peer}" "${CMAKE_CURRENT_SOURCE_DIR}/sequence.json")
 set_tests_properties(controller.gateway_rust_parity PROPERTIES TIMEOUT 45)
+
+add_test(NAME helper.gateway_unknown_verb COMMAND "${Python3_EXECUTABLE}" -B
+  "${CMAKE_CURRENT_SOURCE_DIR}/unknown_verb.py" $<TARGET_FILE:run-helper>)
