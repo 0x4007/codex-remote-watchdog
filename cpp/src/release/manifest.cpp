@@ -214,6 +214,269 @@ struct Codec<std::vector<T>> {
     }
 };
 
+// Serde's IgnoredAny checks syntax without decoding arbitrary nesting, number
+// magnitudes, or Unicode in skipped strings. Ordinary manifest fields still
+// go through the same strict owning JSON parser and typed decoder.
+class ManifestText {
+public:
+    explicit ManifestText(std::string_view bytes) : remaining_(bytes) {}
+
+    bool take(char token) {
+        skip_space();
+        return take_raw(token);
+    }
+
+    bool at_end() {
+        skip_space();
+        return remaining_.empty();
+    }
+
+    std::optional<Json> decoded_key() {
+        skip_space();
+        const auto before = remaining_;
+        if (!skip_string()) {
+            return std::nullopt;
+        }
+        return decoded_prefix(before);
+    }
+
+    std::optional<Json> decoded_value() {
+        skip_space();
+        const auto before = remaining_;
+        if (!skip_value()) {
+            return std::nullopt;
+        }
+        return decoded_prefix(before);
+    }
+
+    bool skip_value() {
+        std::vector<char> closing;
+        for (;;) {
+            skip_space();
+            const auto start = peek();
+            if (start == '{' || start == '[') {
+                remaining_.remove_prefix(1);
+                const auto end = start == '{' ? '}' : ']';
+                if (!take(end)) {
+                    closing.push_back(end);
+                    if (end == '}' && !skip_member_key()) {
+                        return false;
+                    }
+                    continue;
+                }
+            } else if (!skip_atom()) {
+                return false;
+            }
+            while (!closing.empty() && take(closing.back())) {
+                closing.pop_back();
+            }
+            if (closing.empty()) {
+                return true;
+            }
+            if (!take(',') || (closing.back() == '}' && !skip_member_key())) {
+                return false;
+            }
+        }
+    }
+
+private:
+    std::string_view remaining_;
+
+    void skip_space() {
+        const auto first = remaining_.find_first_not_of(" \r\n\t");
+        remaining_.remove_prefix(std::min(first, remaining_.size()));
+    }
+
+    char peek() const { return remaining_.empty() ? '\0' : remaining_.front(); }
+
+    bool take_raw(char token) {
+        if (!remaining_.starts_with(token)) {
+            return false;
+        }
+        remaining_.remove_prefix(1);
+        return true;
+    }
+
+    static bool is_digit(char token) { return token >= '0' && token <= '9'; }
+
+    bool skip_digits() {
+        const auto before = remaining_.size();
+        while (is_digit(peek())) {
+            remaining_.remove_prefix(1);
+        }
+        return remaining_.size() != before;
+    }
+
+    bool skip_number() {
+        take_raw('-');
+        const bool valid_integer = take_raw('0') ? !is_digit(peek()) : skip_digits();
+        if (!valid_integer) {
+            return false;
+        }
+        if (take_raw('.') && !skip_digits()) {
+            return false;
+        }
+        if (take_raw('e') || take_raw('E')) {
+            if (!take_raw('+')) {
+                take_raw('-');
+            }
+            return skip_digits();
+        }
+        return true;
+    }
+
+    bool skip_atom() {
+        std::string_view literal;
+        switch (peek()) {
+        case 'n': literal = "null"; break;
+        case 't': literal = "true"; break;
+        case 'f': literal = "false"; break;
+        case '"': return skip_string();
+        default: return skip_number();
+        }
+        if (!remaining_.starts_with(literal)) {
+            return false;
+        }
+        remaining_.remove_prefix(literal.size());
+        return true;
+    }
+
+    bool skip_string() {
+        if (!take_raw('"')) {
+            return false;
+        }
+        while (!remaining_.empty()) {
+            const auto byte = static_cast<unsigned char>(peek());
+            remaining_.remove_prefix(1);
+            if (byte == '"') {
+                return true;
+            }
+            if (byte < 0x20 || (byte == '\\' && !skip_escape())) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    bool skip_escape() {
+        if (take_raw('u')) {
+            constexpr std::string_view hex = "0123456789abcdefABCDEF";
+            if (remaining_.size() < 4 ||
+                remaining_.substr(0, 4).find_first_not_of(hex) != std::string_view::npos) {
+                return false;
+            }
+            remaining_.remove_prefix(4);
+            return true;
+        }
+        constexpr std::string_view escapes = "\"\\/bfnrt";
+        if (escapes.find(peek()) == std::string_view::npos) {
+            return false;
+        }
+        remaining_.remove_prefix(1);
+        return true;
+    }
+
+    bool skip_member_key() {
+        skip_space();
+        return skip_string() && take(':');
+    }
+
+    std::optional<Json> decoded_prefix(std::string_view before) const {
+        auto json = core::parse_json(before.substr(0, before.size() - remaining_.size()));
+        return json ? std::optional<Json>(std::move(*json)) : std::nullopt;
+    }
+};
+
+template <typename T>
+std::optional<Json> read_known_fields(ManifestText& input);
+
+template <typename T>
+std::optional<Json> read_record_object(ManifestText& input) {
+    JsonObject object;
+    if (input.take('}')) {
+        return Json(std::move(object));
+    }
+    do {
+        const auto key = input.decoded_key();
+        const auto* name = key ? key->as_string() : nullptr;
+        if (name == nullptr || !input.take(':')) {
+            return std::nullopt;
+        }
+        std::optional<Json> element;
+        const auto read_member = [&]<typename Member>(Field<T, Member> field) {
+            if (field.name != *name) {
+                return false;
+            }
+            element = read_known_fields<Member>(input);
+            return true;
+        };
+        const auto recognized = std::apply([&](const auto&... field) { return (read_member(field) || ...); },
+                                           fields<T>());
+        if (recognized) {
+            if (!element) {
+                return std::nullopt;
+            }
+            object.emplace_back(*name, std::move(*element));
+        } else if (!input.skip_value()) {
+            return std::nullopt;
+        }
+    } while (input.take(','));
+    return input.take('}') ? std::optional<Json>(Json(std::move(object))) : std::nullopt;
+}
+
+template <typename T>
+std::optional<Json> read_record_tuple(ManifestText& input) {
+    JsonArray array;
+    const auto read_member = [&]<typename Member>(Field<T, Member>) {
+        if (!array.empty() && !input.take(',')) {
+            return false;
+        }
+        auto value = read_known_fields<Member>(input);
+        if (!value) {
+            return false;
+        }
+        array.push_back(std::move(*value));
+        return true;
+    };
+    const auto complete = std::apply([&](const auto&... field) { return (read_member(field) && ...); },
+                                     fields<T>());
+    return complete && input.take(']') ? std::optional<Json>(Json(std::move(array))) : std::nullopt;
+}
+
+template <typename Element>
+std::optional<Json> read_array(ManifestText& input) {
+    if (!input.take('[')) {
+        return std::nullopt;
+    }
+    JsonArray array;
+    if (input.take(']')) {
+        return Json(std::move(array));
+    }
+    do {
+        auto value = read_known_fields<Element>(input);
+        if (!value) {
+            return std::nullopt;
+        }
+        array.push_back(std::move(*value));
+    } while (input.take(','));
+    return input.take(']') ? std::optional<Json>(Json(std::move(array))) : std::nullopt;
+}
+
+template <typename T>
+std::optional<Json> read_known_fields(ManifestText& input) {
+    if constexpr (std::is_same_v<T, std::string> || std::is_same_v<T, std::optional<std::string>> ||
+                  std::unsigned_integral<T>) {
+        return input.decoded_value();
+    } else if constexpr (requires { typename T::value_type; }) {
+        return read_array<typename T::value_type>(input);
+    } else {
+        if (input.take('{')) {
+            return read_record_object<T>(input);
+        }
+        return input.take('[') ? read_record_tuple<T>(input) : std::nullopt;
+    }
+}
+
 }  // namespace
 
 core::Json to_json(const AbiEvidence& abi) {
@@ -237,11 +500,16 @@ core::Result<ReleaseManifest, ReleaseError> read_manifest(const std::filesystem:
     if (!bytes) {
         return bytes.error();
     }
-    const auto json = core::parse_json(release_detail::byte_text(*bytes));
-    if (!json) {
+    const auto text = release_detail::byte_text(*bytes);
+    if (const auto json = core::parse_json(text); json) {
+        return release_manifest_from_json(*json);
+    }
+    ManifestText input(text);
+    const auto decoded = read_known_fields<ReleaseManifest>(input);
+    if (!decoded || !input.at_end()) {
         return ReleaseError{ReleaseErrorKind::json, "invalid release manifest JSON"};
     }
-    return release_manifest_from_json(*json);
+    return release_manifest_from_json(*decoded);
 }
 
 }  // namespace watchdog::platform

@@ -255,4 +255,106 @@ TEST_CASE("verification compares policy-valid ABI evidence against the binary") 
     CHECK(result.error().detail == "binary ABI evidence differs from the manifest");
 }
 
+std::string replace_future_value(const watchdog::core::Json& tree, std::string_view raw) {
+    auto text = watchdog::core::serialize_json(tree);
+    constexpr std::string_view marker = "\"__future_release_value__\"";
+    const auto at = text.find(marker);
+    REQUIRE(at != std::string::npos);
+    REQUIRE(text.find(marker, at + marker.size()) == std::string::npos);
+    text.replace(at, marker.size(), raw);
+    return text;
+}
+
+struct ManifestObjects {
+    watchdog::core::Json* manifest;
+    watchdog::core::Json* binary;
+    watchdog::core::Json* abi;
+    watchdog::core::Json* versions;
+    watchdog::core::Json* file;
+};
+
+ManifestObjects manifest_objects(watchdog::core::Json& tree) {
+    auto& binary = tree.get("binaries")->as_array()->front();
+    auto& abi = *binary.get("abi");
+    auto& versions = abi.get("versionLibraries")->as_array()->front();
+    auto& file = tree.get("files")->as_array()->front();
+    return {&tree, &binary, &abi, &versions, &file};
+}
+
+watchdog::core::Json manifest_with_version_library() {
+    auto value = take(watchdog::core::parse_json(read(fs::path(WATCHDOG_RELEASE_FIXTURES) / "manifest-v2.json")));
+    value.get("binaries")->as_array()->front().get("abi")->get("versionLibraries")->as_array()->emplace_back(
+        watchdog::core::JsonObject{{"library", "fixture.so"}, {"versions", watchdog::core::JsonArray{"1.0"}}});
+    return value;
+}
+
+TEST_CASE("release manifest ignores unknown values with Rust syntax rules at every record level") {
+    const TemporaryDirectory temporary;
+    const auto path = temporary.path / MANIFEST_FILE;
+    const auto baseline = manifest_with_version_library();
+    const auto expected = take(release_manifest_from_json(baseline));
+    const auto depth = std::string(900, '[') + '0' + std::string(900, ']');
+    const std::array<std::string_view, 4> ignored{"1e999", depth, "\"\xff\"", R"("\uD800")"};
+    for (const auto record : {&ManifestObjects::manifest, &ManifestObjects::binary, &ManifestObjects::abi,
+                             &ManifestObjects::versions, &ManifestObjects::file}) {
+        auto value = baseline;
+        auto& object = *(manifest_objects(value).*record);
+        object.as_object()->emplace_back("future", "__future_release_value__");
+        for (const auto bytes : ignored) {
+            write(path, replace_future_value(value, bytes));
+            CHECK(take(read_manifest(path)) == expected);
+        }
+    }
+
+    // Positional forms of the typed structs still admit objects within their vectors.
+    auto value = baseline;
+    auto& object = *manifest_objects(value).versions->as_object();
+    object.emplace_back("future", "__future_release_value__");
+    watchdog::core::JsonArray sequence;
+    for (auto& field : *value.as_object()) {
+        sequence.push_back(std::move(field.second));
+    }
+    write(path, replace_future_value(std::move(sequence), "1e999"));
+    CHECK(take(read_manifest(path)) == expected);
+}
+
+TEST_CASE("release manifest rejects malformed known fields and invalid syntax within ignored fields") {
+    const TemporaryDirectory temporary;
+    const auto path = temporary.path / MANIFEST_FILE;
+    const auto baseline = manifest_with_version_library();
+    auto unknown = baseline;
+    unknown.as_object()->emplace_back("future", "__future_release_value__");
+    for (const std::string_view malformed : {"[0,]", "{\"key\":0,}", "1e+", "01", "\"\x01\"",
+                                             R"("\uZ000")", R"("\x")"}) {
+        write(path, replace_future_value(unknown, malformed));
+        refused(read_manifest(path), ReleaseErrorKind::json);
+    }
+    write(path, replace_future_value(unknown, "1e999") + " true");
+    refused(read_manifest(path), ReleaseErrorKind::json);
+    for (const auto& [record, field_name] : {
+             std::pair{&ManifestObjects::manifest, "schemaVersion"},
+             std::pair{&ManifestObjects::binary, "bytes"},
+             std::pair{&ManifestObjects::abi, "architecture"},
+             std::pair{&ManifestObjects::versions, "library"},
+             std::pair{&ManifestObjects::file, "path"},
+         }) {
+        CAPTURE(field_name);
+        auto value = baseline;
+        auto& object = *(manifest_objects(value).*record);
+        *object.get(field_name) = "__future_release_value__";
+        const auto wrong_type = replace_future_value(value, "1e999");
+        write(path, wrong_type);
+        refused(read_manifest(path), ReleaseErrorKind::json);
+        write(path, replace_future_value(value, R"("\uD800")"));
+        refused(read_manifest(path), ReleaseErrorKind::json);
+
+        value = unknown;
+        auto& duplicate = *(manifest_objects(value).*record);
+        const auto original = *duplicate.get(field_name);
+        duplicate.as_object()->emplace_back(field_name, original);
+        write(path, replace_future_value(value, "1e999"));
+        refused(read_manifest(path), ReleaseErrorKind::json);
+    }
+}
+
 }  // namespace
