@@ -117,6 +117,24 @@ TEST_CASE("expected absence cannot replace a nonregular credential destination")
     CHECK_FALSE(fs::exists(fixture.path / "backups"));
 }
 
+TEST_CASE("the file backend requires valid TOML including Unicode string syntax") {
+    const auto candidate = binding_for(native_store(NOW + 3'600'000));
+    for (const bool valid : {false, true}) {
+        const TempDir fixture;
+        const auto directory = fixture.path / ".codex";
+        add_file_backend(directory);
+        const std::string fragment = valid ? "name = \"\"\"short\\\n  café\"\"\"\n" : "è = 1\n";
+        write(directory / "config.toml", "cli_auth_credentials_store = \"file\"\n" + fragment);
+        CandidateRuntime runtime;
+        const auto result = import_shared_access(fixture.path, profile(), std::nullopt,
+                                                 candidate.binding.account_id_hash, candidate, runtime, NOW);
+        REQUIRE(result.has_value() == valid);
+        CHECK(runtime.validation_calls == (valid ? 1U : 0U));
+        if (valid) CHECK(result->ok);
+        else CHECK(result.error().detail == "native file credential backend is unproven");
+    }
+}
+
 TEST_CASE("a bound external consumer accepts a new leaf only from its established owner") {
     const TempDir fixture;
     const auto path = fixture.path / ".codex-primary";

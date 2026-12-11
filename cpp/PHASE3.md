@@ -8,6 +8,7 @@ After a restart, read this checklist and `git log --oneline` before resuming.
 - [x] Map the Rust modules, tests, frozen dependencies and platform boundary.
 - [x] Port credential policy, identity, bindings, promotion and access operations.
 - [x] Port gateway health, listener evidence and recovery eligibility.
+- [x] Check credential-backend TOML parsing under ASan/UBSan, including invalid bare keys and multiline Unicode values.
 - [ ] Port the helper engine, all 17 verbs and keys-only config repair.
 - [ ] Compare the offline tests with the Rust oracle.
 - [ ] Verify Linux ARM64 Debug, Release, sanitizers and the changed-path budget.

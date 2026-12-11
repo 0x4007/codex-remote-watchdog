@@ -1,5 +1,5 @@
 #include "watchdog/credentials/access.hpp"
-#include "watchdog/credentials/toml.hpp"
+#include "config_toml.hpp"
 
 #include "detail.hpp"
 
