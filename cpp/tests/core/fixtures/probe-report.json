@@ -1,0 +1,28 @@
+{
+  "status": "ok",
+  "socketPresent": true,
+  "codexPath": null,
+  "codexVersion": null,
+  "appServerVersion": null,
+  "managedCodexVersion": null,
+  "initializeMs": null,
+  "remoteControl": {
+    "status": "connected",
+    "environmentId": null,
+    "futureFlag": true
+  },
+  "account": null,
+  "rateLimits": {
+    "limitId": null,
+    "primaryUsedPercent": 12.5
+  },
+  "threads": {
+    "total": 42,
+    "active": 0
+  },
+  "detail": null,
+  "unknown": {
+    "a": 18446744073709551615,
+    "z": -1
+  }
+}

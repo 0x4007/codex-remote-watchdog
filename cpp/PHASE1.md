@@ -14,10 +14,10 @@ adapter performing an effect owns its deadline and resource cleanup.
 
 | Rust module | Library | Public headers | Types and operations |
 | --- | --- | --- | --- |
-| `lib`, shared wire primitives | `watchdog_core` | `core/result.hpp`, `core/json.hpp` | C++20 typed success/error results and owning JSON values. Parse with simdjson. Preserve typed struct field order, sort serde map keys, retain full-width integers. |
+| `lib`, shared wire primitives | `watchdog_core` | `core/core.hpp`, `core/result.hpp`, `core/json.hpp` | C++20 typed success/error results and owning JSON values. Parse with simdjson. Preserve typed struct field order, sort serde map keys, retain full-width integers. |
 | `host` | `watchdog_core` | `core/host.hpp` | Closed `HostId` (VPS, Mac), separate local Pi execution target, host config, timers, checked `ReleasePin`, native release resolution. Profile operations use the registry's validated `accounts::ProfileId` and discovered paths. |
 | `verb` | `watchdog_core` | `core/verb.hpp` | Ordered 17-verb vocabulary, `VerbNeed`, `permissions_for`, validated `HelperInvocation` parsing and canonical remote arguments. |
-| `protocol`, helper request | `watchdog_core` | `core/protocol.hpp` | Probe, catalog, validation and version reports, tri-state optional fields, classification, typed JSON conversion, flattened `HelperEnvelope`. A helper request carries an invocation and bounded optional stdin. The process entry receives argv/stdin and returns JSON. |
+| `protocol`, helper request | `watchdog_core` | `core/protocol.hpp`, `core/helper_call.hpp` | Probe, catalog, validation and version reports, tri-state optional fields, classification, typed JSON conversion, flattened `HelperEnvelope`. The broker JSON `HelperCall` contains a target, canonical invocation and bounded stdin. The process entry receives argv/stdin and returns JSON. |
 | `runtime`, process/RPC port types | `watchdog_core` | `core/runtime.hpp`, `core/process.hpp`, `core/rpc.hpp` | Pure virtual clock, filesystem, process runner, RPC session and engine runtime contracts, typed network and fixed operations, `NativeIdentity`, `HelperRun`, redacted errors and diagnostics. Share the notification and decision data types across targets. |
 | `state` | `watchdog_state` | `state/state.hpp` | `WatchdogState`, `FileStateStore`, RAII cycle lock, load/save, due hosts and slots, repair attempt/failure bookkeeping, sharing receipts and validation cache. Additive schema 1 retains flattened fields and legacy records. |
 | `notifications` | `watchdog_state` | `state/notifications.hpp` | Stable issue keys and payload builders, `NotificationCooldown`, injected delivery. Hold the ledger lock from read through callback and atomic success receipt. |
@@ -36,7 +36,7 @@ uses the gateway decisions route and a 0.60 action threshold.
 
 - [x] Read repository and Rust contracts, inspect the Phase 0 build and registry, plan the interfaces.
 - [x] Pin and verify the four vendored dependencies and wire system dependency discovery.
-- [ ] Implement and test core contracts.
+- [x] Implement and test core contracts.
 - [ ] Implement and test state, notifications and routing.
 - [ ] Implement and test process, Unix RPC and SSH argument construction.
 - [x] Run the focused Rust oracle and export synthetic wire fixtures.

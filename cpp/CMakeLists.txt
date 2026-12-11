@@ -9,7 +9,8 @@ add_library(watchdog_accounts STATIC src/accounts/registry.cpp)
 target_include_directories(watchdog_accounts PUBLIC include)
 target_compile_features(watchdog_accounts PUBLIC cxx_std_20)
 
-foreach(component IN ITEMS core state io credentials gateway platform helper controller)
+add_subdirectory(src/core)
+foreach(component IN ITEMS state io credentials gateway platform helper controller)
   add_library(watchdog_${component} STATIC src/apps/phase0/phase0_unresolved.cpp)
 endforeach()
 
@@ -46,4 +47,5 @@ if(WATCHDOG_BUILD_TESTS)
   set_tests_properties(phase0.smoke PROPERTIES TIMEOUT 15)
 
   add_subdirectory(parity/skeleton)
+  add_subdirectory(tests/core)
 endif()
