@@ -1,6 +1,7 @@
 #include "watchdog/platform/wire.hpp"
 
 #include "wire_detail.hpp"
+#include "../ipc/frame_writer.hpp"
 
 #include <simdjson.h>
 
@@ -24,19 +25,12 @@ template <class... Visitors>
 Overload(Visitors...) -> Overload<Visitors...>;
 
 struct InvalidJson {};
-struct FrameTooLarge {};
+using ipc_detail::FrameTooLarge;
+using ipc_detail::ObjectOrder;
+using Writer = ipc_detail::FrameWriter;
 
 const auto json_error = IpcError{IpcErrorKind::json};
 const auto frame_too_large = IpcError{IpcErrorKind::frame_too_large};
-
-Json strings(const std::vector<std::string>& values) {
-    return JsonArray(values.begin(), values.end());
-}
-
-template <class T>
-Json nullable(const std::optional<T>& value) {
-    return value ? Json(*value) : Json();
-}
 
 JsonObject ordered_members(const Json& input, std::initializer_list<std::string_view> required) {
     JsonObject result;
@@ -68,8 +62,23 @@ void append_extra(JsonObject& to, const Json& from,
     }
 }
 
-Json canonical_access_candidate(const Json& value) {
-    const auto access = core::sorted_json(value);
+constexpr std::initializer_list<std::string_view> binding_names{
+    "ownerHost", "ownerProfile", "sourceSha256", "leafSha256", "accountIdHash", "userIdHash"};
+constexpr std::initializer_list<std::string_view> envelope_tags{"sharing", "op"};
+constexpr std::initializer_list<std::string_view> envelope_fields{
+    "ownerHost", "ownerProfile", "sourceSha256", "leafSha256", "accountIdHash", "userIdHash",
+    "sharing", "op", "auth"};
+constexpr std::initializer_list<std::string_view> token_names{
+    "id_token", "access_token", "refresh_token", "account_id"};
+constexpr std::initializer_list<std::string_view> auth_fields{
+    "auth_mode", "OPENAI_API_KEY", "tokens", "last_refresh"};
+
+struct AccessFields {
+    const Json* auth = nullptr;
+    const Json* tokens = nullptr;
+};
+
+AccessFields validate_access_candidate(const Json& access) {
     const auto host = required_string(access, "ownerHost");
     const auto op = required_string(access, "op");
     if ((host != "pi" && !core::parse_host_id(host))
@@ -80,113 +89,182 @@ Json canonical_access_candidate(const Json& value) {
     for (const auto key : {"sourceSha256", "leafSha256", "accountIdHash", "userIdHash", "sharing"}) {
         static_cast<void>(required_string(access, key));
     }
-    auto result = ordered_members(access, {"ownerHost", "ownerProfile", "sourceSha256",
-                                           "leafSha256", "accountIdHash", "userIdHash"});
-    append_extra(result, access, {"ownerHost", "ownerProfile", "sourceSha256", "leafSha256",
-                                  "accountIdHash", "userIdHash", "sharing", "op", "auth"});
-    auto tags = ordered_members(access, {"sharing", "op"});
+    const auto* auth = access.get("auth");
+    if (!auth || auth->is_null()) {
+        return {};
+    }
+    const auto* tokens = auth->get("tokens");
+    if (required_string(*auth, "auth_mode") != "chatgptAuthTokens" ||
+        !auth->get("OPENAI_API_KEY") || !tokens) {
+        throw InvalidJson{};
+    }
+    for (const auto key : token_names) {
+        static_cast<void>(required_string(*tokens, key));
+    }
+    if (const auto* refresh = auth->get("last_refresh"); refresh && !refresh->is_null()) {
+        static_cast<void>(required_string(*auth, "last_refresh"));
+    }
+    return {auth, tokens};
+}
+
+Json canonical_access_candidate(const Json& value) {
+    static_cast<void>(validate_access_candidate(value));
+    const auto access = core::sorted_json(value);
+    auto result = ordered_members(access, binding_names);
+    append_extra(result, access, envelope_fields);
+    auto tags = ordered_members(access, envelope_tags);
     result.insert(result.end(), std::make_move_iterator(tags.begin()), std::make_move_iterator(tags.end()));
     if (const auto* input = access.get("auth"); input && !input->is_null()) {
-        if (required_string(*input, "auth_mode") != "chatgptAuthTokens") {
-            throw InvalidJson{};
-        }
         auto auth = ordered_members(*input, {"auth_mode", "OPENAI_API_KEY", "tokens"});
         const auto& input_tokens = auth.back().second;
-        for (const auto key : {"id_token", "access_token", "refresh_token", "account_id"}) {
-            static_cast<void>(required_string(input_tokens, key));
-        }
-        auto tokens = ordered_members(input_tokens, {"id_token", "access_token", "refresh_token", "account_id"});
-        append_extra(tokens, input_tokens, {"id_token", "access_token", "refresh_token", "account_id"});
+        auto tokens = ordered_members(input_tokens, token_names);
+        append_extra(tokens, input_tokens, token_names);
         auth.back().second = std::move(tokens);
         if (const auto* refresh = input->get("last_refresh"); refresh && !refresh->is_null()) {
-            static_cast<void>(required_string(*input, "last_refresh"));
             auth.emplace_back("last_refresh", *refresh);
         }
-        append_extra(auth, *input, {"auth_mode", "OPENAI_API_KEY", "tokens", "last_refresh"});
+        append_extra(auth, *input, auth_fields);
         result.emplace_back("auth", std::move(auth));
     }
     return result;
 }
 
-Json to_json(const Facts& facts) {
-    return JsonObject{{"host", facts.host}, {"reason", facts.reason},
-                      {"relay_status", nullable(facts.relay_status)},
-                      {"daemon_credential_stale", nullable(facts.daemon_credential_stale)},
-                      {"app_server_version", nullable(facts.app_server_version)},
-                      {"codex_version", nullable(facts.codex_version)},
-                      {"daemon_log_tail", nullable(facts.daemon_log_tail)},
-                      {"pool_state", nullable(facts.pool_state)},
-                      {"recovery_attempts", facts.recovery_attempts}};
+void write_ordered_members(Writer& writer, const Json& input,
+                           std::initializer_list<std::string_view> names, bool first = false) {
+    for (const auto name : names) {
+        if (!first) {
+            writer.add(",");
+        }
+        first = false;
+        writer.key(name);
+        writer.json(*input.get(name), ObjectOrder::sorted);
+    }
 }
 
-JsonObject request_fields(const Request& request) {
-    return std::visit(Overload{
-        [](const Bootstrap& value) -> JsonObject {
-            return {{"op", "bootstrap"}, {"nonce", value.nonce}};
+void write_access_candidate(Writer& writer, const Json& access, const AccessFields& fields) {
+    writer.add("{");
+    write_ordered_members(writer, access, binding_names, true);
+    writer.sorted_fields(*access.as_object(), envelope_fields);
+    write_ordered_members(writer, access, envelope_tags);
+    if (fields.auth) {
+        writer.add(R"(,"auth":{)");
+        write_ordered_members(writer, *fields.auth, {"auth_mode", "OPENAI_API_KEY"}, true);
+        writer.add(R"(,"tokens":{)");
+        write_ordered_members(writer, *fields.tokens, token_names, true);
+        writer.sorted_fields(*fields.tokens->as_object(), token_names);
+        writer.add("}");
+        if (const auto* refresh = fields.auth->get("last_refresh"); refresh && !refresh->is_null()) {
+            writer.field("last_refresh", *refresh->as_string());
+        }
+        writer.sorted_fields(*fields.auth->as_object(), auth_fields);
+        writer.add("}");
+    }
+    writer.add("}");
+}
+
+void write_facts(Writer& writer, const Facts& facts) {
+    writer.add("{");
+    writer.key("host");
+    writer.string(facts.host);
+    writer.field("reason", facts.reason);
+    writer.field("relay_status", facts.relay_status);
+    writer.field("daemon_credential_stale", facts.daemon_credential_stale);
+    writer.field("app_server_version", facts.app_server_version);
+    writer.field("codex_version", facts.codex_version);
+    writer.field("daemon_log_tail", facts.daemon_log_tail);
+    writer.field("pool_state", facts.pool_state);
+    writer.field("recovery_attempts", facts.recovery_attempts);
+    writer.add("}");
+}
+
+void write_request(Writer& writer, const Request& request, const AccessFields& checked) {
+    std::visit(Overload{
+        [&](const Bootstrap& value) {
+            writer.field("op", "bootstrap");
+            writer.field("nonce", value.nonce);
         },
-        [](const RunHelper& value) -> JsonObject {
-            Json input;
-            if (value.stdin_bytes) {
-                input = JsonArray(value.stdin_bytes->begin(), value.stdin_bytes->end());
-            }
-            return {{"op", "run-helper"}, {"target", core::as_str(value.target)},
-                    {"args", strings(value.args)}, {"stdin", std::move(input)},
-                    {"deadline_ms", value.deadline_ms}};
+        [&](const RunHelper& value) {
+            writer.field("op", "run-helper");
+            writer.field("target", core::as_str(value.target));
+            writer.field("args", value.args);
+            writer.field("stdin", value.stdin_bytes);
+            writer.field("deadline_ms", value.deadline_ms);
         },
-        [](const NetworkUsage& value) -> JsonObject {
-            return {{"op", "network-usage"}, {"profile", value.profile},
-                    {"access_token", value.access_token}, {"expected_sha256", value.expected_sha256}};
+        [&](const NetworkUsage& value) {
+            writer.field("op", "network-usage");
+            writer.field("profile", value.profile);
+            writer.field("access_token", value.access_token);
+            writer.field("expected_sha256", value.expected_sha256);
         },
-        [](const NetworkUsageCandidate& value) -> JsonObject {
-            return {{"op", "network-usage-candidate"}, {"profile", value.profile},
-                    {"envelope", canonical_access_candidate(value.envelope)}};
+        [&](const NetworkUsageCandidate& value) {
+            writer.field("op", "network-usage-candidate");
+            writer.field("profile", value.profile);
+            writer.add(R"(,"envelope":)");
+            write_access_candidate(writer, value.envelope, checked);
         },
-        [](NetworkRelease) -> JsonObject { return {{"op", "network-release"}}; },
-        [](const NetworkSystemOne& value) -> JsonObject {
-            return {{"op", "network-system-one"}, {"facts", to_json(value.facts)}};
+        [&](NetworkRelease) { writer.field("op", "network-release"); },
+        [&](const NetworkSystemOne& value) {
+            writer.field("op", "network-system-one");
+            writer.add(R"(,"facts":)");
+            write_facts(writer, value.facts);
         },
-        [](const NetworkNotify& value) -> JsonObject {
+        [&](const NetworkNotify& value) {
             const auto& notify = value.request;
-            return {{"op", "network-notify"}, {"issue_key", notify.issue_key},
-                    {"title", notify.title}, {"message", notify.message},
-                    {"priority", core::as_str(notify.priority)}, {"tags", strings(notify.tags)}};
+            writer.field("op", "network-notify");
+            writer.field("issue_key", notify.issue_key);
+            writer.field("title", notify.title);
+            writer.field("message", notify.message);
+            writer.field("priority", core::as_str(notify.priority));
+            writer.field("tags", notify.tags);
         },
-        [](const NetworkGatewayRead& value) -> JsonObject {
-            return {{"op", "network-gateway-read"}, {"kind", value.kind}};
+        [&](const NetworkGatewayRead& value) {
+            writer.field("op", "network-gateway-read");
+            writer.field("kind", value.kind);
         },
-        [](const Rpc& value) -> JsonObject { return {{"op", "rpc"}, {"profile", value.profile}}; },
-        [](const SocketState& value) -> JsonObject {
-            return {{"op", "socket-state"}, {"profile", value.profile}};
+        [&](const Rpc& value) {
+            writer.field("op", "rpc");
+            writer.field("profile", value.profile);
         },
-        [](FixedVersion value) -> JsonObject {
-            return {{"op", "fixed-version"}, {"managed", value.managed}};
+        [&](const SocketState& value) {
+            writer.field("op", "socket-state");
+            writer.field("profile", value.profile);
         },
-        [](const FixedNativeOwner& value) -> JsonObject {
-            return {{"op", "fixed-native-owner"}, {"start", value.start}, {"profile", value.profile}};
+        [&](FixedVersion value) {
+            writer.field("op", "fixed-version");
+            writer.field("managed", value.managed);
         },
-        [](const FixedNativeRemote& value) -> JsonObject {
-            return {{"op", "fixed-native-remote"}, {"mode", value.mode}, {"profile", value.profile}};
+        [&](const FixedNativeOwner& value) {
+            writer.field("op", "fixed-native-owner");
+            writer.field("start", value.start);
+            writer.field("profile", value.profile);
         },
-        [](FixedCodexUpdate) -> JsonObject { return {{"op", "fixed-codex-update"}}; },
-        [](const FixedDaemonLauncher& value) -> JsonObject {
-            return {{"op", "fixed-daemon-launcher"}, {"action", value.action}};
+        [&](const FixedNativeRemote& value) {
+            writer.field("op", "fixed-native-remote");
+            writer.field("mode", value.mode);
+            writer.field("profile", value.profile);
         },
-        [](FixedGatewayListenerRead) -> JsonObject { return {{"op", "fixed-gateway-listener-read"}}; },
-        [](FixedGatewayJobRead) -> JsonObject { return {{"op", "fixed-gateway-job-read"}}; },
-        [](FixedBoundSocketRead value) -> JsonObject {
-            return {{"op", "fixed-bound-socket-read"}, {"daemon_pid", value.daemon_pid}};
+        [&](FixedCodexUpdate) { writer.field("op", "fixed-codex-update"); },
+        [&](const FixedDaemonLauncher& value) {
+            writer.field("op", "fixed-daemon-launcher");
+            writer.field("action", value.action);
         },
-        [](const FixedPublishBoundSocket& value) -> JsonObject {
-            return {{"op", "fixed-publish-bound-socket"}, {"daemon_pid", value.daemon_pid},
-                    {"socket", value.socket}};
+        [&](FixedGatewayListenerRead) { writer.field("op", "fixed-gateway-listener-read"); },
+        [&](FixedGatewayJobRead) { writer.field("op", "fixed-gateway-job-read"); },
+        [&](FixedBoundSocketRead value) {
+            writer.field("op", "fixed-bound-socket-read");
+            writer.field("daemon_pid", value.daemon_pid);
         },
-        [](FixedClearStalePrimarySocket) -> JsonObject { return {{"op", "fixed-clear-stale-primary-socket"}}; },
-        [](FixedMacGatewayDefinitionReload) -> JsonObject {
-            return {{"op", "fixed-mac-gateway-definition-reload"}};
+        [&](const FixedPublishBoundSocket& value) {
+            writer.field("op", "fixed-publish-bound-socket");
+            writer.field("daemon_pid", value.daemon_pid);
+            writer.field("socket", value.socket);
         },
-        [](const FixedExternalOnlyGatewayPoolRepair& value) -> JsonObject {
-            return {{"op", "fixed-external-only-gateway-pool-repair"}, {"profile", value.profile},
-                    {"timeout_ms", value.timeout_ms}};
+        [&](FixedClearStalePrimarySocket) { writer.field("op", "fixed-clear-stale-primary-socket"); },
+        [&](FixedMacGatewayDefinitionReload) { writer.field("op", "fixed-mac-gateway-definition-reload"); },
+        [&](const FixedExternalOnlyGatewayPoolRepair& value) {
+            writer.field("op", "fixed-external-only-gateway-pool-repair");
+            writer.field("profile", value.profile);
+            writer.field("timeout_ms", value.timeout_ms);
         },
     }, request);
 }
@@ -503,48 +581,6 @@ Request read_request(const RequestReader& fields) {
     throw InvalidJson{};
 }
 
-// Byte arrays dominate process and HTTP frames. Serialize them directly to the
-// bounded frame rather than allocating an owning JSON node for each byte.
-class Writer {
-public:
-    explicit Writer(std::size_t limit) : limit_(limit) {}
-
-    void add(std::string_view part) {
-        if (part.size() > limit_ - bytes_.size()) {
-            throw FrameTooLarge{};
-        }
-        bytes_ += part;
-    }
-
-    template <class T>
-    void number(T value) {
-        char buffer[32];
-        const auto end = std::to_chars(buffer, buffer + sizeof(buffer), value).ptr;
-        add({buffer, static_cast<std::size_t>(end - buffer)});
-    }
-
-    void byte_array(const std::vector<std::uint8_t>& values) {
-        add("[");
-        bool first = true;
-        for (const auto value : values) {
-            if (!first) {
-                add(",");
-            }
-            number(value);
-            first = false;
-        }
-        add("]");
-    }
-
-    void boolean(bool value) { add(value ? "true" : "false"); }
-    void json(const Json& value) { add(core::serialize_json(value)); }
-    [[nodiscard]] std::string finish() && { return std::move(bytes_); }
-
-private:
-    std::size_t limit_;
-    std::string bytes_;
-};
-
 void write_process(Writer& writer, const core::ProcessOutput& val) {
     writer.add(R"(,"status":"process","output":{"code":)");
     if (val.code) {
@@ -580,7 +616,11 @@ void write_http(Writer& writer, const Http& val) {
         if (!first) {
             writer.add(",");
         }
-        writer.json(JsonArray{key, value});
+        writer.add("[");
+        writer.string(key);
+        writer.add(",");
+        writer.string(value);
+        writer.add("]");
         first = false;
     }
     writer.add("]");
@@ -717,15 +757,18 @@ core::Result<std::string, IpcError> encode(const Envelope& envelope, std::size_t
         return frame_too_large;
     }
     try {
-        auto fields = request_fields(envelope.request);
-        fields.emplace(fields.begin(), "id", envelope.id);
-        auto bytes = core::serialize_json(std::move(fields));
-        if (bytes.size() > limit) {
-            return frame_too_large;
-        }
-        return bytes;
+        const auto* candidate = std::get_if<NetworkUsageCandidate>(&envelope.request);
+        const auto access = candidate ? validate_access_candidate(candidate->envelope) : AccessFields{};
+        Writer writer(limit);
+        writer.add(R"({"id":)");
+        writer.number(envelope.id);
+        write_request(writer, envelope.request, access);
+        writer.add("}");
+        return std::move(writer).finish();
     } catch (const InvalidJson&) {
         return json_error;
+    } catch (const FrameTooLarge&) {
+        return frame_too_large;
     }
 }
 
@@ -737,23 +780,23 @@ core::Result<std::string, IpcError> encode(const Reply& reply, std::size_t limit
         std::visit(Overload{
             [&](const BootstrapReply& val) {
                 writer.add(R"(,"status":"bootstrap","git_sha":)");
-                writer.json(val.git_sha);
+                writer.string(val.git_sha);
                 writer.add(R"(,"policy_sha256":)");
-                writer.json(val.policy_sha256);
+                writer.string(val.policy_sha256);
                 writer.add(R"(,"target":)");
-                writer.json(val.target);
+                writer.string(val.target);
                 writer.add(R"(,"execution_target":)");
-                writer.json(val.execution_target);
+                writer.string(val.execution_target);
                 writer.add(R"(,"role":)");
-                writer.json(val.role);
+                writer.string(val.role);
                 writer.add(R"(,"args":)");
-                writer.json(strings(val.args));
+                writer.strings(val.args);
             },
             [&](const Process& val) { write_process(writer, val.output); },
             [&](const Http& val) { write_http(writer, val); },
             [&](const RpcReply& val) {
                 writer.add(R"(,"status":"rpc","role":)");
-                writer.json(val.role);
+                writer.string(val.role);
             },
             [&](SocketStateReply val) {
                 writer.add(R"(,"status":"socket-state","present":)");
@@ -761,7 +804,7 @@ core::Result<std::string, IpcError> encode(const Reply& reply, std::size_t limit
             },
             [&](const Error& val) {
                 writer.add(R"(,"status":"error","code":)");
-                writer.json(val.code);
+                writer.string(val.code);
             },
         }, reply.response);
         writer.add("}");

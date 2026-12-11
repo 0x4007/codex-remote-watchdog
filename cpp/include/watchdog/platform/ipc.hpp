@@ -51,6 +51,8 @@ public:
     [[nodiscard]] core::Result<void, IpcError> send(
         const core::Json& value, std::optional<int> descriptor = std::nullopt) const;
     [[nodiscard]] core::Result<Received<core::Json>, IpcError> recv_json() const;
+    [[nodiscard]] core::Result<Received<core::Json>, IpcError> request(
+        const core::Json& value, std::chrono::milliseconds deadline) const;
 
 private:
     FdChannel(io::UniqueFd stream, std::size_t send_max_frame, std::size_t recv_max_frame);

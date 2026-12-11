@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <limits>
-#include <thread>
+#include <future>
 
 namespace watchdog::platform {
 namespace {
@@ -43,18 +43,15 @@ TEST_CASE("maximum_capacity_http_serialization_fits_and_roundtrips_without_raisi
     REQUIRE(pair);
     REQUIRE(pair->first.set_deadline(std::chrono::seconds(10)));
     REQUIRE(pair->second.set_deadline(std::chrono::seconds(10)));
-    std::optional<wire::Reply> decoded;
-    std::jthread reader([&] {
-        auto frame = pair->second.recv_encoded();
-        if (frame) {
-            auto candidate = wire::decode_reply(frame->value);
-            if (candidate) {
-                decoded = std::move(*candidate);
-            }
+    auto reader = std::async(std::launch::async, [&]() -> core::Result<wire::Reply, IpcError> {
+        const auto frame = pair->second.recv_encoded();
+        if (!frame) {
+            return frame.error();
         }
+        return wire::decode_reply(frame->value);
     });
     CHECK(pair->first.send_encoded(*encoded));
-    reader.join();
+    auto decoded = reader.get();
     REQUIRE(decoded);
     CHECK(decoded->id == std::numeric_limits<std::uint64_t>::max());
     auto reply = std::move(std::get<wire::Http>(decoded->response)).into_reply(
@@ -78,6 +75,73 @@ TEST_CASE("capacity_headers_cannot_exceed_the_existing_encoded_frame_guard") {
     const auto bounded = wire::encode(reply);
     REQUIRE_FALSE(bounded);
     CHECK(bounded.error().kind == IpcErrorKind::frame_too_large);
+}
+
+TEST_CASE("typed_request_and_reply_count_escaped_fields_against_the_exact_frame_limit") {
+    const auto text = std::string(255, 'x') + "\xe2\x98\x83\"\\\n\x01";
+    const auto request = wire::Envelope{17, wire::RunHelper{core::ExecutionTarget::local_pi(),
+        {text, "inspect"}, std::vector<std::uint8_t>{0, 9, 127, 255}, 2'000}};
+    const auto expected_request = core::serialize_json(core::JsonObject{
+        {"id", 17}, {"op", "run-helper"}, {"target", "pi"},
+        {"args", core::JsonArray{text, "inspect"}},
+        {"stdin", core::JsonArray{0, 9, 127, 255}}, {"deadline_ms", 2'000},
+    });
+    const auto encoded_request = wire::encode(request, expected_request.size());
+    REQUIRE(encoded_request);
+    CHECK(*encoded_request == expected_request);
+    const auto refused_request = wire::encode(request, expected_request.size() - 1);
+    REQUIRE_FALSE(refused_request);
+    CHECK(refused_request.error().kind == IpcErrorKind::frame_too_large);
+
+    const auto reply = wire::Reply{17, wire::Http{200, {}, false, {{"location", text}}}};
+    const auto expected_reply = core::serialize_json(core::JsonObject{
+        {"id", 17}, {"status", "http"},
+        {"reply", core::JsonObject{{"status", 200}, {"body", core::JsonArray{}}, {"truncated", false}}},
+        {"headers", core::JsonArray{core::Json(core::JsonArray{"location", text})}},
+    });
+    const auto encoded_reply = wire::encode(reply, expected_reply.size());
+    REQUIRE(encoded_reply);
+    CHECK(*encoded_reply == expected_reply);
+    const auto refused_reply = wire::encode(reply, expected_reply.size() - 1);
+    REQUIRE_FALSE(refused_reply);
+    CHECK(refused_reply.error().kind == IpcErrorKind::frame_too_large);
+
+    const wire::Reply oversized{18, wire::Error{std::string(MAX_SUPERVISOR_REPLY_FRAME_BYTES + 1, 'x')}};
+    const auto refused_status = wire::encode(oversized);
+    REQUIRE_FALSE(refused_status);
+    CHECK(refused_status.error().kind == IpcErrorKind::frame_too_large);
+}
+
+TEST_CASE("access_candidate_budget_applies_after_last_value_wins_normalization") {
+    const wire::Envelope envelope{19, wire::NetworkUsageCandidate{"primary", core::JsonObject{
+        {"ownerHost", "pi"}, {"ownerProfile", "primary"}, {"sourceSha256", "fixture-source"},
+        {"leafSha256", "fixture-leaf"}, {"accountIdHash", "fixture-account"}, {"userIdHash", "fixture-user"},
+        {"sharing", "access-only-v1"}, {"op", "import"},
+        {"extra", std::string(MAX_FRAME_BYTES + 1, 'x')},
+        {"extra", core::JsonObject{{"z", 1}, {"a", -0.0}, {"z", 2}}},
+    }}};
+    const auto encoded = wire::encode(envelope);
+    REQUIRE(encoded);
+    CHECK(encoded->find(R"("extra":{"a":-0.0,"z":2},"sharing":)") != std::string::npos);
+    const auto exact = wire::encode(envelope, encoded->size());
+    REQUIRE(exact);
+    CHECK(*exact == *encoded);
+    const auto refused = wire::encode(envelope, encoded->size() - 1);
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error().kind == IpcErrorKind::frame_too_large);
+}
+
+TEST_CASE("access_candidate_typed_fields_use_the_last_duplicate") {
+    const auto value = core::parse_json(R"({"ownerHost":"ignored-host","ownerHost":"pi","ownerProfile":"primary","sourceSha256":"fixture-source","leafSha256":"fixture-leaf","accountIdHash":"fixture-account","userIdHash":"fixture-user","sharing":"access-only-v1","op":false,"op":"import","auth":{"auth_mode":false,"auth_mode":"chatgptAuthTokens","OPENAI_API_KEY":null,"tokens":{"id_token":false,"id_token":"fixture-id","access_token":"fixture-access","refresh_token":"","account_id":"fixture-account"},"last_refresh":"ignored","last_refresh":null}})");
+    REQUIRE(value);
+    const auto encoded = wire::encode(wire::Envelope{23, wire::NetworkUsageCandidate{"primary", *value}});
+    REQUIRE(encoded);
+    CHECK(*encoded == R"({"id":23,"op":"network-usage-candidate","profile":"primary","envelope":{"ownerHost":"pi","ownerProfile":"primary","sourceSha256":"fixture-source","leafSha256":"fixture-leaf","accountIdHash":"fixture-account","userIdHash":"fixture-user","sharing":"access-only-v1","op":"import","auth":{"auth_mode":"chatgptAuthTokens","OPENAI_API_KEY":null,"tokens":{"id_token":"fixture-id","access_token":"fixture-access","refresh_token":"","account_id":"fixture-account"}}}})");
+    const auto decoded = wire::decode_envelope(*encoded);
+    REQUIRE(decoded);
+    const auto recoded = wire::encode(*decoded);
+    REQUIRE(recoded);
+    CHECK(*recoded == *encoded);
 }
 
 TEST_CASE("http_reply_metadata_cannot_select_a_capacity_allowance") {

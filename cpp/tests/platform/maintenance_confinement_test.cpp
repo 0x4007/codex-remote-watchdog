@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <exception>
+#include <future>
 #include <memory>
 #include <span>
 #include <thread>
@@ -277,34 +277,31 @@ void confined(const fs::path& worker, core::Verb selected, bool remove_state, bo
     fs::create_directories(release);
     const auto policies = remove_policy ? without_state_policy(fixture.path) : POLICIES;
     auto [supervisor, handle] = supervisor_for(grant, release, maintenance_steps(restart));
-    std::unique_ptr<RpcFixture> new_server;
-    std::exception_ptr driver_error;
-    std::jthread driver([&](std::stop_token stop) {
+    std::atomic_bool stop_driver{false};
+    auto driver = std::async(std::launch::async, [&]() -> std::unique_ptr<RpcFixture> {
         if (!restart) {
-            return;
+            return {};
         }
         const auto limit = std::chrono::steady_clock::now() + 10s;
-        while (!stop.stop_requested() && std::chrono::steady_clock::now() < limit) {
+        while (!stop_driver.load(std::memory_order_relaxed) && std::chrono::steady_clock::now() < limit) {
             if (std::ranges::any_of(handle.calls(), [](const auto& call) {
                     return std::holds_alternative<fx::NativeRemoteRecover>(call.operation);
                 })) {
-                try {
-                    new_server = std::make_unique<RpcFixture>(socket, responder(home, 1, false));
-                } catch (...) {
-                    driver_error = std::current_exception();
-                }
-                return;
+                return std::make_unique<RpcFixture>(socket, responder(home, 1, false));
             }
             std::this_thread::sleep_for(1ms);
         }
+        return {};
     });
+    struct StopOnExit {
+        std::atomic_bool& requested;
+        ~StopOnExit() { requested.store(true, std::memory_order_relaxed); }
+    } stop_before_join{stop_driver};
     const auto child = run(std::move(supervisor), grant, worker, release, policies, RUST_ARGS, 25s);
-    driver.request_stop();
-    driver.join();
+    stop_driver.store(true, std::memory_order_relaxed);
+    driver.wait();
     old_server.finish();
-    if (driver_error) {
-        std::rethrow_exception(driver_error);
-    }
+    auto new_server = driver.get();
     if (new_server) {
         new_server->finish();
     }

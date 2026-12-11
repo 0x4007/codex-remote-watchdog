@@ -1,5 +1,7 @@
 #include "watchdog/platform/ipc.hpp"
 
+#include "frame_writer.hpp"
+
 #include <array>
 #include <cerrno>
 #include <cstdint>
@@ -115,7 +117,7 @@ core::Result<void, IpcError> send_bytes(int stream, std::string_view bytes,
 bool IpcError::is_closed() const noexcept {
     return kind == IpcErrorKind::io
         && (source == std::errc::connection_reset || source == std::errc::broken_pipe
-            || source == std::errc::no_message_available);
+            || source == std::error_code(ENODATA, std::generic_category()));
 }
 
 FdChannel::FdChannel(io::UniqueFd stream, std::size_t send_max_frame, std::size_t recv_max_frame)
@@ -250,7 +252,13 @@ core::Result<Received<std::string>, IpcError> FdChannel::recv_encoded() const {
 
 core::Result<void, IpcError> FdChannel::send(
     const core::Json& value, std::optional<int> descriptor) const {
-    return send_encoded(core::serialize_json(value), descriptor);
+    try {
+        ipc_detail::FrameWriter writer(send_max_frame_);
+        writer.json(value);
+        return send_encoded(std::move(writer).finish(), descriptor);
+    } catch (const ipc_detail::FrameTooLarge&) {
+        return IpcError{IpcErrorKind::frame_too_large};
+    }
 }
 
 core::Result<Received<core::Json>, IpcError> FdChannel::recv_json() const {
@@ -263,6 +271,17 @@ core::Result<Received<core::Json>, IpcError> FdChannel::recv_json() const {
         return IpcError{IpcErrorKind::json};
     }
     return Received<core::Json>{std::move(*value), std::move(received->descriptor)};
+}
+
+core::Result<Received<core::Json>, IpcError> FdChannel::request(
+    const core::Json& value, std::chrono::milliseconds deadline) const {
+    if (const auto configured = set_deadline(deadline); !configured) {
+        return configured.error();
+    }
+    if (const auto sent = send(value); !sent) {
+        return sent.error();
+    }
+    return recv_json();
 }
 
 }  // namespace watchdog::platform

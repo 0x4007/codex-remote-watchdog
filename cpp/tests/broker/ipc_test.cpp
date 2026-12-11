@@ -4,9 +4,12 @@
 
 #include <array>
 #include <chrono>
+#include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <future>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <thread>
 #include <unistd.h>
 
@@ -55,8 +58,12 @@ TEST_CASE("bounded_frame_round_trip_and_descriptor_contract") {
 
 template <std::size_t Count>
 void send_descriptors(const FdChannel& sender, std::string_view body,
-                      const std::array<int, Count>& files) {
-    std::array<unsigned char, 4> header{0, 0, 0, static_cast<unsigned char>(body.size())};
+                      const std::array<int, Count>& files,
+                      std::optional<std::size_t> declared_size = std::nullopt) {
+    const auto size = declared_size.value_or(body.size());
+    std::array<unsigned char, 4> header{
+        static_cast<unsigned char>(size >> 24), static_cast<unsigned char>(size >> 16),
+        static_cast<unsigned char>(size >> 8), static_cast<unsigned char>(size)};
     std::array<iovec, 2> parts{{{header.data(), header.size()},
                                 {const_cast<char*>(body.data()), body.size()}}};
     alignas(cmsghdr) std::array<unsigned char, CMSG_SPACE(sizeof(files))> control{};
@@ -128,22 +135,106 @@ TEST_CASE("json_failure_drops_the_transferred_descriptor") {
     CHECK(next.get() == file.get() + 1);
 }
 
+TEST_CASE("oversized_inbound_frame_drops_the_transferred_descriptor") {
+    auto pair = FdChannel::pair();
+    REQUIRE(pair);
+    io::UniqueFd file(::open("/dev/null", O_RDONLY | O_CLOEXEC));
+    REQUIRE(file);
+    send_descriptors(pair->first, "", std::array{file.get()}, MAX_FRAME_BYTES + 1);
+    const auto received = pair->second.recv_json();
+    REQUIRE_FALSE(received);
+    CHECK(received.error().kind == IpcErrorKind::frame_too_large);
+    CHECK(::fcntl(file.get(), F_GETFD) >= 0);
+    io::UniqueFd next(::open("/dev/null", O_RDONLY));
+    REQUIRE(next);
+    CHECK(next.get() == file.get() + 1);
+}
+
+TEST_CASE("generic_request_sets_deadline_and_returns_the_reply_descriptor") {
+    auto pair = FdChannel::pair();
+    REQUIRE(pair);
+    auto& [client, server] = *pair;
+    REQUIRE(client.set_deadline(250ms));
+    REQUIRE(server.set_deadline(2s));
+    io::UniqueFd file(::open("/dev/null", O_RDONLY | O_CLOEXEC));
+    REQUIRE(file);
+    const core::Json outgoing = core::JsonObject{{"id", 7}, {"value", "worker"}};
+    const core::Json response = core::JsonObject{{"id", 7}, {"value", "reply"}};
+    const auto invalid = client.request(outgoing, 0ms);
+    REQUIRE_FALSE(invalid);
+    CHECK(invalid.error().kind == IpcErrorKind::io);
+    CHECK(invalid.error().source == std::errc::invalid_argument);
+    char pending = '\0';
+    CHECK(::recv(server.native_handle(), &pending, 1, MSG_DONTWAIT | MSG_PEEK) == -1);
+    CHECK((errno == EAGAIN || errno == EWOULDBLOCK));
+
+    auto peer = std::async(std::launch::async, [&] {
+        const auto received = server.recv_json();
+        return received && received->value == outgoing && !received->descriptor &&
+            static_cast<bool>(server.send(response, file.get()));
+    });
+    const auto reply = client.request(outgoing, 2s);
+    CHECK(peer.get());
+    REQUIRE(reply);
+    CHECK(reply->value == response);
+    REQUIRE(reply->descriptor);
+    for (const auto timeout_kind : {SO_RCVTIMEO, SO_SNDTIMEO}) {
+        timeval timeout{};
+        socklen_t length = sizeof(timeout);
+        REQUIRE(::getsockopt(client.native_handle(), SOL_SOCKET, timeout_kind, &timeout, &length) == 0);
+        CHECK(timeout.tv_sec == 2);
+        CHECK(timeout.tv_usec == 0);
+    }
+    const auto flags = ::fcntl(reply->descriptor.get(), F_GETFD);
+    REQUIRE(flags >= 0);
+    CHECK((flags & FD_CLOEXEC) != 0);
+}
+
+TEST_CASE("generic_frame_preserves_frozen_json_bytes_across_string_chunks") {
+    auto pair = FdChannel::pair();
+    REQUIRE(pair);
+    const auto chunked = std::string(255, 'x') + "\xe2\x98\x83\"\\\b\f\n\r\t\x01";
+    const core::Json value = core::JsonObject{
+        {"escaped\tkey", chunked}, {"duplicate", -0.0}, {"duplicate", 1e-6},
+        {"array", core::JsonArray{false, 9, nullptr, -4, 1.25}},
+    };
+    REQUIRE(pair->first.send(value));
+    const auto encoded = pair->second.recv_encoded();
+    REQUIRE(encoded);
+    CHECK(encoded->value == core::serialize_json(value));
+    CHECK_FALSE(encoded->descriptor);
+}
+
+TEST_CASE("escape_expansion_over_the_frame_limit_writes_neither_header_nor_descriptor") {
+    auto pair = FdChannel::pair();
+    REQUIRE(pair);
+    auto& [sender, receiver] = *pair;
+    io::UniqueFd file(::open("/dev/null", O_RDONLY | O_CLOEXEC));
+    REQUIRE(file);
+    const core::Json large(std::string(MAX_FRAME_BYTES / 2, '\x01'));
+    const auto rejected = sender.send(large, file.get());
+    REQUIRE_FALSE(rejected);
+    CHECK(rejected.error().kind == IpcErrorKind::frame_too_large);
+    char pending = '\0';
+    CHECK(::recv(receiver.native_handle(), &pending, 1, MSG_DONTWAIT | MSG_PEEK) == -1);
+    CHECK((errno == EAGAIN || errno == EWOULDBLOCK));
+    REQUIRE(sender.send(true));
+    const auto received = receiver.recv_json();
+    REQUIRE(received);
+    CHECK(received->value.as_bool() == true);
+    CHECK_FALSE(received->descriptor);
+}
+
 TEST_CASE("directional_request_and_reply_limits_are_exact_and_directional") {
     auto transmit = [](FdChannel& sender, FdChannel& receiver, std::size_t size, char byte) {
         REQUIRE(sender.set_deadline(10s));
         REQUIRE(receiver.set_deadline(10s));
         const core::Json exact(std::string(size - 2, byte));
-        std::optional<core::Json> read;
-        std::jthread reader([&] {
-            auto received = receiver.recv_json();
-            if (received) {
-                read = std::move(received->value);
-            }
-        });
+        auto reader = std::async(std::launch::async, [&] { return receiver.recv_json(); });
         CHECK(sender.send(exact));
-        reader.join();
+        const auto read = reader.get();
         REQUIRE(read);
-        CHECK((*read == exact));
+        CHECK(read->value == exact);
         const auto rejected = sender.send(core::Json(std::string(size - 1, byte)));
         REQUIRE_FALSE(rejected);
         CHECK(rejected.error().kind == IpcErrorKind::frame_too_large);
@@ -168,18 +259,15 @@ TEST_CASE("typed_process_and_http_replies_preserve_bytes_and_flags") {
         REQUIRE(pair->second.set_deadline(10s));
         const auto encoded = wire::encode(reply);
         REQUIRE(encoded);
-        std::optional<wire::Reply> decoded;
-        std::jthread reader([&] {
-            auto frame = pair->second.recv_encoded();
-            if (frame) {
-                auto value = wire::decode_reply(frame->value);
-                if (value) {
-                    decoded = std::move(*value);
-                }
+        auto reader = std::async(std::launch::async, [&]() -> core::Result<wire::Reply, IpcError> {
+            const auto frame = pair->second.recv_encoded();
+            if (!frame) {
+                return frame.error();
             }
+            return wire::decode_reply(frame->value);
         });
         CHECK(pair->first.send_encoded(*encoded));
-        reader.join();
+        auto decoded = reader.get();
         REQUIRE(decoded);
         return std::move(*decoded);
     };
@@ -209,21 +297,15 @@ TEST_CASE("fragmented_header_and_large_concurrent_reader_preserve_payload") {
         const std::string body = R"({"fragmented":true})";
         std::string frame{0, 0, 0, static_cast<char>(body.size())};
         frame += body;
-        std::optional<core::Json> read;
-        std::jthread reader([&] {
-            auto received = receiver.recv_json();
-            if (received) {
-                read = std::move(received->value);
-            }
-        });
+        auto reader = std::async(std::launch::async, [&] { return receiver.recv_json(); });
         for (const auto byte : frame) {
             CHECK(::write(sender.native_handle(), &byte, 1) == 1);
             std::this_thread::sleep_for(1ms);
         }
-        reader.join();
+        const auto read = reader.get();
         REQUIRE(read);
-        REQUIRE(read->get("fragmented"));
-        CHECK(read->get("fragmented")->as_bool() == true);
+        REQUIRE(read->value.get("fragmented"));
+        CHECK(read->value.get("fragmented")->as_bool() == true);
     }
     {
         auto pair = FdChannel::pair();
@@ -235,17 +317,11 @@ TEST_CASE("fragmented_header_and_large_concurrent_reader_preserve_payload") {
         const core::Json large(std::string(200 * 1024, 'x'));
         const auto bytes = core::serialize_json(large);
         REQUIRE(bytes.size() + 4 > static_cast<std::size_t>(actual));
-        std::optional<core::Json> read;
-        std::jthread reader([&] {
-            auto received = receiver.recv_json();
-            if (received) {
-                read = std::move(received->value);
-            }
-        });
+        auto reader = std::async(std::launch::async, [&] { return receiver.recv_json(); });
         CHECK(sender.send_encoded(bytes));
-        reader.join();
+        const auto read = reader.get();
         REQUIRE(read);
-        CHECK((*read == large));
+        CHECK(read->value == large);
     }
 }
 
@@ -263,15 +339,9 @@ TEST_CASE("descriptor_is_transferred_once_with_cloexec_under_partial_send") {
     const core::Json value(std::string(200 * 1024, 'd'));
     const auto encoded = core::serialize_json(value);
     REQUIRE(encoded.size() + 4 > static_cast<std::size_t>(actual));
-    std::optional<Received<core::Json>> read;
-    std::jthread reader([&] {
-        auto received = receiver.recv_json();
-        if (received) {
-            read = std::move(*received);
-        }
-    });
+    auto reader = std::async(std::launch::async, [&] { return receiver.recv_json(); });
     CHECK(sender.send_encoded(encoded, file.get()));
-    reader.join();
+    const auto read = reader.get();
     REQUIRE(read);
     CHECK((read->value == value));
     REQUIRE(read->descriptor);
