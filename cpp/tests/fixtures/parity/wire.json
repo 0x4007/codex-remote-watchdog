@@ -1,0 +1,40 @@
+{
+  "cycle": {
+    "op": "cycle",
+    "ok": true,
+    "protocolVersion": 1,
+    "report": {
+      "status": "ok",
+      "socketPresent": true,
+      "codexPath": "/fixture/codex",
+      "codexVersion": "0.163.0",
+      "appServerVersion": "0.163.0",
+      "managedCodexVersion": "0.163.0",
+      "initializeMs": 1,
+      "remoteControl": {"status": "connected", "environmentId": "fixture"},
+      "account": null,
+      "rateLimits": null,
+      "threads": {"total": 1, "active": 0},
+      "daemonCredential": {"daemonStartedMs": 2000, "credentialMtimeMs": 1000, "stale": false},
+      "catalog": {"status": "ok", "configuredModel": "fixture", "configuredModelPresent": true, "modelCount": 1},
+      "detail": null
+    },
+    "gateway": {"status": "not_applicable", "applicable": false, "listener": "unknown", "recoveryEligible": false},
+    "gatewayAuth": {"state": "ok", "failedSlots": [], "driftSlots": [], "detail": null},
+    "pool": {"state": "ok", "source": "kv", "accountCount": 1, "deadSlots": [], "slots": [{"slot": 1, "expired": false}], "empty": false},
+    "profiles": [],
+    "validations": [],
+    "credentialPolicy": "host-local",
+    "accessSharing": "access-only-v1",
+    "verbs": [
+      "cycle", "inspect", "probe", "validate", "validate-all", "refresh-profile",
+      "recover", "restart-daemon", "logs", "update", "config-ensure", "gateway-reload",
+      "gateway-pool", "gateway-pool-repair", "gateway-ensure", "gateway-restart",
+      "adopt", "export", "import"
+    ]
+  },
+  "activeGateway": {
+    "status": "ok", "applicable": true, "reachable": true, "listener": "ok",
+    "health": 200, "unitState": "active", "recoveryEligible": false
+  }
+}
