@@ -1,0 +1,16 @@
+{
+  "model": "~liquid/d1-ultra-latest",
+  "questions": {
+    "repair_action": {
+      "criteria": {
+        "host_adopt_credential": "ask the already-running daemon to reload a credential store that was replaced underneath it, without a restart; correct when the credential file changed while the daemon kept running",
+        "host_recover": "the general recovery path, for a host whose daemon cannot be restarted cleanly",
+        "host_restart_daemon": "restart the host Codex daemon so it releases and reclaims its control socket; correct when the daemon log shows the control socket already in use, or the process predates an in-place CLI update",
+        "needs_human": "no automated action applies; a person must resolve this, for example a superseded login or a session that must not be interrupted"
+      },
+      "instructions": "Which single repair action should the watchdog take for this host? Choose the least invasive action that addresses the recorded fault.",
+      "type": "choice"
+    }
+  },
+  "state": "Codex remote watchdog: a monitored host has a fault the watchdog cannot fix by rule.\nHost: vps\nRecorded reason: relay=errored\nremoteControl status: errored\ndaemon credential stale: false\napp-server version: 1.2.3\ncodex CLI version: 1.2.3\ngateway pool state: ok\nrecovery attempts already made: 1\ndaemon log tail: fixture log"
+}

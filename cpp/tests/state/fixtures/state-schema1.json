@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "updatedMs": 1800000000000,
+  "hosts": {
+    "vps": {
+      "nextDueMs": 1800000000000,
+      "lastCheckMs": null,
+      "lastStatus": "pending",
+      "relay": null,
+      "consecutiveFailures": 0,
+      "consecutiveUnobservableFailures": 2,
+      "lastRecoveryMs": null,
+      "lastDaemonRestartMs": null,
+      "lastUpdateMs": null,
+      "updateFailures": 0,
+      "installedVersion": null,
+      "gateway": null,
+      "gatewayFingerprint": null,
+      "gatewayAttemptMs": null,
+      "gatewayOutcome": null,
+      "gatewayOutageAlerted": false
+    },
+    "mac": {
+      "nextDueMs": 1800000000000,
+      "lastCheckMs": null,
+      "lastStatus": "pending",
+      "relay": null,
+      "consecutiveFailures": 0,
+      "lastRecoveryMs": null,
+      "lastDaemonRestartMs": null,
+      "lastUpdateMs": null,
+      "updateFailures": 0,
+      "installedVersion": "1.2.3",
+      "gateway": null,
+      "gatewayFingerprint": null,
+      "gatewayAttemptMs": null,
+      "gatewayOutcome": null,
+      "nextMetric": {
+        "a": null,
+        "z": true
+      }
+    }
+  },
+  "pins": {},
+  "repairAgent": null,
+  "repairAttempts": {
+    "vps:relay-errored": {
+      "lastMs": 1000,
+      "runner": "vps",
+      "outcome": "deferred"
+    }
+  },
+  "credentialAlerts": {},
+  "refreshAttempts": {
+    "pi:primary": 42
+  },
+  "release": null,
+  "futureRoot": [
+    "fixture",
+    true
+  ]
+}

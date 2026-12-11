@@ -1,0 +1,10 @@
+{
+  "issueKey": "gateway-decision:mac:1800000000000",
+  "title": "codex watchdog: gateway decision failed for mac",
+  "message": "Host: mac\nModel: ~liquid/d1-ultra-latest\nFailure: http_error\nHTTP status: 402\nTruncated: true\nOutcome: repair routing deferred; no repair verb executed for this attempt.\nNext routing attempt eligible: 2027-01-15T09:00:00Z, if the fault persists.\nCheck the gateway account's available credit.",
+  "priority": "high",
+  "tags": [
+    "warning",
+    "codex"
+  ]
+}

@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 project(watchdog_cpp LANGUAGES CXX)
 
+include(cmake/deps.cmake)
 include(cmake/profiles.cmake)
 option(WATCHDOG_BUILD_TESTS "Build offline Phase 0 tests" ON)
 
@@ -8,7 +9,10 @@ add_library(watchdog_accounts STATIC src/accounts/registry.cpp)
 target_include_directories(watchdog_accounts PUBLIC include)
 target_compile_features(watchdog_accounts PUBLIC cxx_std_20)
 
-foreach(component IN ITEMS core state io credentials gateway platform helper controller)
+add_subdirectory(src/core)
+add_subdirectory(src/state)
+add_subdirectory(src/io)
+foreach(component IN ITEMS credentials gateway platform helper controller)
   add_library(watchdog_${component} STATIC src/apps/phase0/phase0_unresolved.cpp)
 endforeach()
 
@@ -45,4 +49,7 @@ if(WATCHDOG_BUILD_TESTS)
   set_tests_properties(phase0.smoke PROPERTIES TIMEOUT 15)
 
   add_subdirectory(parity/skeleton)
+  add_subdirectory(tests/core)
+  add_subdirectory(tests/state)
+  add_subdirectory(tests/io)
 endif()

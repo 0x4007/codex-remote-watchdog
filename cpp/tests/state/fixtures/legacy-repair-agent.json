@@ -1,0 +1,9 @@
+{
+          "version": 1,
+          "updatedMs": 900,
+          "hosts": {"vps": {}, "mac": {}},
+          "pins": {},
+          "repairAgent": {"lastMs": 1000, "runner": "mac", "outcome": "deferred"},
+          "credentialAlerts": {},
+          "refreshAttempts": {}
+        }
