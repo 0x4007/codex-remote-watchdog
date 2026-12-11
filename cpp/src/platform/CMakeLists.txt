@@ -1,0 +1,38 @@
+# Phase 0 reserves watchdog_platform. Populate that target in place so existing
+# executable and parent-project links continue to name the same library.
+set(platform_sources
+  ../broker/wire.cpp
+  ../ipc/ipc.cpp)
+target_sources(watchdog_platform PRIVATE ${platform_sources})
+
+set(platform_targets watchdog_platform)
+if(WATCHDOG_BUILD_TESTS)
+  # Cargo's integration fixtures use debug_assertions-only trusted constructors.
+  # Exercise them under optimization without exposing them to release callers.
+  if(CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo|MinSizeRel)$")
+    add_library(watchdog_platform_fixture STATIC ${platform_sources})
+    target_compile_options(watchdog_platform_fixture PUBLIC -UNDEBUG)
+    list(APPEND platform_targets watchdog_platform_fixture)
+    set(platform_test_library watchdog_platform_fixture)
+  else()
+    set(platform_test_library watchdog_platform)
+  endif()
+endif()
+
+foreach(target IN LISTS platform_targets)
+  target_compile_features(${target} PUBLIC cxx_std_20)
+  target_include_directories(${target} PUBLIC "${PROJECT_SOURCE_DIR}/include")
+  target_link_libraries(${target} PUBLIC watchdog_io watchdog_state PRIVATE watchdog_simdjson)
+endforeach()
+
+if(WATCHDOG_BUILD_TESTS)
+  set(platform_tests "${PROJECT_SOURCE_DIR}/tests/platform")
+  set(broker_tests "${PROJECT_SOURCE_DIR}/tests/broker")
+  add_executable(watchdog_broker_tests
+    "${platform_tests}/main.cpp"
+    "${broker_tests}/ipc_test.cpp"
+    "${broker_tests}/wire_test.cpp")
+  target_link_libraries(watchdog_broker_tests PRIVATE ${platform_test_library} watchdog_doctest)
+  add_test(NAME broker.contracts COMMAND watchdog_broker_tests)
+  set_tests_properties(broker.contracts PROPERTIES TIMEOUT 90)
+endif()

@@ -5,7 +5,7 @@ Base `b9a85ad5051588d12368c60b26e716704e1fc02e` on `cpp-port`. After a restart, 
 ## Checklist
 
 - [x] Inventory the modules, public interfaces and Rust test cases.
-- [ ] Port the bounded wire protocol, directional framing and descriptor transfer.
+- [x] Port the bounded wire protocol, directional framing and descriptor transfer.
 - [ ] Port role and verb grants, bootstrap authorization and fixed effects.
 - [ ] Port the supervisor, worker runtime and host-local socket resolution.
 - [ ] Port the worker launch, Linux filter and namespaces, and macOS policies.
@@ -218,4 +218,4 @@ Each row names the Rust case and its planned C++ suite. Fixture subprocess entri
 
 ## Verification
 
-Pending implementation.
+The first Linux ARM64 Debug checkpoint passed 19/19 CTests with GCC 16. The broker suite checks the 320 KiB request and 8,454,144-byte reply frame limits, independent stream truncation flags, malformed tags, partial sends and descriptor ownership. The 2 MiB capacity fixture encodes to 8,388,751 bytes. Rust serde also supplied the expected access-envelope field order and number spelling.
