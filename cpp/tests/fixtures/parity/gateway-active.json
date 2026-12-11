@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "cycles": [
+    {
+      "atMs": 1800000000000,
+      "observations": {"release": "stable", "vps-cycle": "gateway-active", "mac-cycle": "healthy", "cli-version": "stable", "pi-inspect": "empty"}
+    }
+  ]
+}

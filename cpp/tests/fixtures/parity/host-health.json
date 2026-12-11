@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "cycles": [
+    {
+      "atMs": 1800000000000,
+      "observations": {"release": "stable", "vps-cycle": "healthy", "mac-cycle": "healthy", "cli-version": "stable", "pi-inspect": "empty"}
+    },
+    {
+      "atMs": 1800000300000,
+      "observations": {"vps-cycle": "unreachable", "mac-cycle": "healthy", "cli-version": "stable", "pi-inspect": "empty"}
+    },
+    {
+      "atMs": 1800000600000,
+      "observations": {"vps-cycle": "unreachable", "notify": "accepted", "mac-cycle": "healthy", "cli-version": "stable", "pi-inspect": "empty"}
+    },
+    {
+      "atMs": 1800000900000,
+      "observations": {"vps-cycle": "unreachable", "mac-cycle": "healthy", "cli-version": "stable", "pi-inspect": "empty"}
+    },
+    {
+      "atMs": 1800001200000,
+      "observations": {"vps-cycle": "healthy", "mac-cycle": "healthy", "cli-version": "stable", "pi-inspect": "empty"}
+    }
+  ]
+}
