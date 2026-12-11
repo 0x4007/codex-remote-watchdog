@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Configure the native ARM64 fleet Release using local, pinned Ubuntu packages."""
+
+import argparse
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+
+
+REPO = Path(__file__).resolve().parents[1]
+PACKAGES = REPO / "cpp/cmake/toolchains/jammy-arm64.sha256"
+BUILD_TOOLS = {
+    "clang-21": "1:21.1.8-6ubuntu1",
+    "libclang-cpp21": "1:21.1.8-6ubuntu1",
+    "libclang-common-21-dev": "1:21.1.8-6ubuntu1",
+    "libllvm21": "1:21.1.8-6ubuntu1",
+    "binutils": "2.46-3ubuntu2.1",
+    "binutils-aarch64-linux-gnu": "2.46-3ubuntu2.1",
+    "libbinutils": "2.46-3ubuntu2.1",
+}
+
+
+def configure(archives, work):
+    if (platform.system(), platform.machine()) != ("Linux", "aarch64"):
+        raise ValueError("expected a native AArch64 Linux builder")
+    if work.is_relative_to(REPO):
+        raise ValueError("WORK_DIR must be outside the checkout")
+    if work.exists():
+        raise FileExistsError(f"WORK_DIR already exists: {work}")
+    for package, version in BUILD_TOOLS.items():
+        installed = subprocess.check_output(["dpkg-query", "-W", "-f=${Version}", package], text=True)
+        if installed != version:
+            raise ValueError(f"{package} {version} is required, found {installed}")
+
+    subprocess.run(["sha256sum", "--check", PACKAGES], cwd=archives, check=True)
+    sysroot = work / "sysroot"
+    build = work / "build"
+    work.mkdir(mode=0o700)
+    try:
+        sysroot.mkdir()
+        for line in PACKAGES.read_text().splitlines():
+            if not line.startswith("#"):
+                subprocess.run(["dpkg-deb", "--extract", archives / line.split()[1], sysroot], check=True)
+
+        env = os.environ.copy()
+        for name in ("CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS", "CPATH", "C_INCLUDE_PATH",
+                     "CPLUS_INCLUDE_PATH", "LIBRARY_PATH"):
+            env.pop(name, None)
+        subprocess.run(["cmake", "-S", REPO / "cpp", "--preset", "linux-arm64-release", "-B", build,
+                        f"-DWATCHDOG_ARM64_SYSROOT={sysroot}", "-DWATCHDOG_BUILD_TESTS=OFF"],
+                       env=env, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        shutil.rmtree(work)
+        raise
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archives", type=Path, metavar="PACKAGE_DIR")
+    parser.add_argument("work", type=Path, metavar="WORK_DIR")
+    args = parser.parse_args()
+    try:
+        configure(args.archives.resolve(strict=True), args.work.resolve())
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f"cpp-configure-linux-release: {error}", file=sys.stderr)
+        return 65 if isinstance(error, FileExistsError) else 66
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

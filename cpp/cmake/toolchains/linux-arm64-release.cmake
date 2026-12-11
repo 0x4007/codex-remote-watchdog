@@ -1,0 +1,37 @@
+if(NOT CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "aarch64")
+  message(FATAL_ERROR "The Linux ARM64 release toolchain requires a native AArch64 Linux builder")
+endif()
+if(NOT IS_ABSOLUTE "${WATCHDOG_ARM64_SYSROOT}" OR
+   NOT EXISTS "${WATCHDOG_ARM64_SYSROOT}/usr/lib/aarch64-linux-gnu/libc.so")
+  message(FATAL_ERROR "Prepare the pinned Jammy sysroot with scripts/cpp-configure-linux-release")
+endif()
+list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES WATCHDOG_ARM64_SYSROOT)
+set(WATCHDOG_LINUX_ARM64_RELEASE ON)
+
+# Host tools from Ubuntu Resolute. The configure script checks the package pins.
+set(CMAKE_C_COMPILER /usr/bin/clang-21)
+set(CMAKE_CXX_COMPILER /usr/bin/clang++-21)
+set(CMAKE_AR /usr/bin/aarch64-linux-gnu-ar)
+set(CMAKE_RANLIB /usr/bin/aarch64-linux-gnu-ranlib)
+set(CMAKE_LINKER /usr/bin/ld.bfd)
+set(CMAKE_SYSROOT "${WATCHDOG_ARM64_SYSROOT}")
+set(CMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN "${CMAKE_SYSROOT}/usr")
+set(CMAKE_CXX_COMPILER_EXTERNAL_TOOLCHAIN "${CMAKE_SYSROOT}/usr")
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
+
+set(ENV{PKG_CONFIG_SYSROOT_DIR} "${CMAKE_SYSROOT}")
+set(ENV{PKG_CONFIG_LIBDIR} "${CMAKE_SYSROOT}/usr/lib/aarch64-linux-gnu/pkgconfig:${CMAKE_SYSROOT}/usr/share/pkgconfig")
+unset(ENV{PKG_CONFIG_PATH})
+set(OPENSSL_USE_STATIC_LIBS TRUE)
+
+get_filename_component(cpp_source "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+set(release_flags "-march=armv8-a -fPIE -fstack-protector-strong \"-ffile-prefix-map=${cpp_source}=.\"")
+set(CMAKE_C_FLAGS_INIT "${release_flags}")
+# libstdc++ 12's stable_sort uses its own deprecated std::get_temporary_buffer.
+set(CMAKE_CXX_FLAGS_INIT "${release_flags} -Wno-error=deprecated-declarations")
+set(CMAKE_C_FLAGS_RELEASE "-O3 -DNDEBUG" CACHE STRING "Linux ARM64 C Release flags")
+set(CMAKE_CXX_FLAGS_RELEASE "-O3 -DNDEBUG" CACHE STRING "Linux ARM64 C++ Release flags")
+set(CMAKE_EXE_LINKER_FLAGS_INIT "--ld-path=${CMAKE_LINKER} -static-libstdc++ -pie -Wl,-z,relro")

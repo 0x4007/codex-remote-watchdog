@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Build the four Release targets from a configured tree and collect local package inputs."""
+
+import hashlib
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+
+REPO = Path(__file__).resolve().parents[1]
+PROGRAMS = ("run-controller", "run-helper", "watchdog-native-ops", "watchdog-platform-canary")
+
+
+def git(*args):
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env.update(GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="")
+    return subprocess.check_output(["git", "-C", REPO, *args], text=True, env=env).strip()
+
+
+def revision():
+    inputs = ("cpp/CMakeLists.txt", "cpp/CMakePresets.json", "cpp/cmake", "cpp/include",
+              "cpp/src", "cpp/manifest", "cpp/ops", "cpp/third_party", "scripts/cpp-build-stage",
+              "scripts/cpp-configure-linux-release")
+    if git("status", "--porcelain", "--untracked-files=normal", "--", *inputs):
+        raise ValueError("commit the C++ build inputs before recording source provenance")
+    source = git("rev-parse", "--verify", "HEAD^{commit}")
+    return source, git("rev-parse", "--verify", source + "^{tree}")
+
+
+def tool_identity(path, version):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as binary:
+        for chunk in iter(lambda: binary.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return f"{version} sha256:{digest.hexdigest()}"
+
+
+def build_inputs(build):
+    # CMake determines the C/C++ drivers and the linker while probing the
+    # configured toolchain. Do not substitute tools found on the caller's PATH.
+    source, config, cc, c_id, cxx, cxx_id, driver_ld, default_ld, ld_id, *programs = (
+        (build / "watchdog-build-tools-Release.txt").read_text().splitlines()
+    )
+    if Path(source).resolve() != REPO / "cpp" or config != "Release" or len(programs) != len(PROGRAMS):
+        raise ValueError("expected a Release build directory configured from this checkout")
+    linker = driver_ld or default_ld
+    if not ld_id.strip():
+        # CMake before 3.29 records CMAKE_LINKER but has no linker version field.
+        reported = subprocess.check_output([cxx, "-print-prog-name=ld"], text=True).strip()
+        resolved = shutil.which(reported)
+        if not resolved or not Path(resolved).samefile(linker):
+            raise ValueError("configured and compiler-reported linkers differ; cannot record provenance")
+        flag = "-v" if sys.platform == "darwin" else "--version"
+        query = subprocess.run([linker, flag], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        banner = query.stdout.splitlines()
+        if not banner or not banner[0].strip() or (query.returncode and "@(#)PROGRAM:ld" not in banner[0]):
+            raise ValueError("configured linker did not report an identity")
+        ld_id = banner[0].strip()
+    compiler = f"C {tool_identity(cc, c_id)} / C++ {tool_identity(cxx, cxx_id)}"
+    return compiler, tool_identity(linker, ld_id), tuple(map(Path, programs))
+
+
+def stage(build, output):
+    if os.path.lexists(output):
+        raise FileExistsError(f"build stage already exists: {output}")
+    source, tree = revision()
+    compiler, linker, binaries = build_inputs(build)
+    subprocess.run(["cmake", "--build", build, "--config", "Release",
+                    "--parallel", "2", "--target", *PROGRAMS], stdout=sys.stderr, check=True)
+    if (source, tree) != revision() or (compiler, linker, binaries) != build_inputs(build):
+        raise ValueError("source or toolchain changed during build")
+
+    # The packager requires source-sha, written last. Any partial copy stays
+    # ineligible, including after a killed build or an interrupted filesystem write.
+    output.mkdir(mode=0o700, parents=True)
+    try:
+        receipt = []
+        for name, binary in zip(PROGRAMS, binaries):
+            if binary.is_symlink() or not binary.is_file() or not os.access(binary, os.X_OK):
+                raise ValueError(f"missing built executable: {name}")
+            digest = hashlib.sha256()
+            size = 0
+            with binary.open("rb") as source_file, (output / name).open("xb") as copy:
+                for block in iter(lambda: source_file.read(1024 * 1024), b""):
+                    copy.write(block)
+                    digest.update(block)
+                    size += len(block)
+            (output / name).chmod(0o555)
+            receipt.append(f"{digest.hexdigest()} {size} {name}\n")
+        (output / "build-files").write_text("".join(receipt), encoding="ascii")
+        for key, value in (("compiler-identity", compiler), ("linker-identity", linker),
+                           ("tree-sha", tree), ("source-sha", source)):
+            (output / key).write_text(value + "\n", encoding="utf-8")
+    except (OSError, ValueError):
+        shutil.rmtree(output)
+        raise
+    print(output)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        print("usage: cpp-build-stage BUILD_DIR STAGE_DIR", file=sys.stderr)
+        sys.exit(64)
+    try:
+        stage(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).absolute())
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f"cpp-build-stage: {error}", file=sys.stderr)
+        sys.exit(65 if isinstance(error, FileExistsError) else 66)
