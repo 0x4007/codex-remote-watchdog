@@ -39,7 +39,8 @@ uses the gateway decisions route and a 0.60 action threshold.
 - [ ] Implement and test core contracts.
 - [ ] Implement and test state, notifications and routing.
 - [ ] Implement and test process, Unix RPC and SSH argument construction.
-- [ ] Record the Rust test mapping and run the focused Rust oracle.
+- [x] Run the focused Rust oracle and export synthetic wire fixtures.
+- [ ] Record the Rust to C++ test mapping.
 - [ ] Document the frozen interfaces for the three consuming phases.
 - [ ] Verify Debug and Release, inspect compiler warnings, whitespace and changed paths.
 
@@ -64,3 +65,27 @@ records the archive URL, version, SHA-256 and source selection in
 Debug and Release dependency builds passed the 15 existing CTests. A local
 consumer compiled all four public headers and exercised URL parsing, HTTP
 parser initialization, JSON parsing and TOML parsing in memory.
+
+## Rust oracle
+
+The following selectors passed on Linux ARM64 with `CARGO_BUILD_JOBS=2` and
+`CARGO_TARGET_DIR="$PWD/cpp/build-rust"`. Each row uses
+`cargo test --locked --offline --manifest-path native/Cargo.toml`.
+
+| Selector | Tests passed |
+| --- | ---: |
+| `--test state_roundtrip --test notification_cooldown --test router_protocol --test process_bounds --test rpc_unix --test protocol_redaction` | 50 |
+| `--test amendment_f` | 11 |
+| `--test credentials_ssh -- all_seventeen_helper_invocations_freeze_typed_ssh_argv malformed_or_free_form_helper_arguments_are_denied m04_missing_destination_sentinel_is_only_an_import_expected_hash` | 3 |
+| `--lib host::tests::retired_ubiquity_is_not_in_the_active_profile_set` | 1 |
+| `--lib platform::transport::tests::system_one_request_keeps_the_exact_typed_shape` | 1 |
+| `--test ipc_reply original_request_controls_http_body_allowance_and_flags_cannot_upgrade_it` | 1 |
+| `--test platform_grants` | 11 |
+
+An offline fixture generator linked the same compiled Rust crate and its
+locked `serde_json`. It serialized synthetic values with
+`serde_json::to_vec_pretty` for the probe report, the full ordered verb/need
+table, a schema-1 state with an attempt, the gateway decision request and a
+provider failure alert. The number corpus pairs each input spelling with its
+serialized `serde_json::Value`, or null for a parse error. The generated Cargo
+target directory was removed after verification.
