@@ -190,6 +190,7 @@ pub async fn host_gateway_evaluation<R: RuntimePort>(
             let (listener, listener_detail) = classify_gateway_listener(&facts, false);
             let mut evaluation = evaluate_vps_gateway(listener, facts.auth.clone());
             evaluation.health = facts.health;
+            apply_vps_health_fallback(&mut evaluation);
             if matches!(scope.invocation, crate::verb::HelperInvocation::Cycle) {
                 let (state, _) = unit_state(scope, runtime).await;
                 evaluation.unit_state = Some(state.as_str().to_owned());
@@ -744,6 +745,21 @@ impl GatewayUnitState {
             Self::Inactive => "inactive",
             Self::Unknown => "unknown",
         }
+    }
+}
+
+fn apply_vps_health_fallback(evaluation: &mut crate::gateway::GatewayEvaluation) {
+    // The VPS Cycle wrapper runs under PrivateUsers/ProtectSystem, where lsof
+    // can fail to see the host listener even while the gateway serves
+    // /health from the shared loopback namespace. A 200 health reply is
+    // stronger evidence than an empty lsof table, so it resolves only the
+    // listener-absent case; a stopped service still fails health and stays
+    // unavailable for gateway-ensure.
+    if evaluation.health == Some(200)
+        && evaluation.status == crate::gateway::GatewayStatus::Unavailable
+    {
+        evaluation.status = crate::gateway::GatewayStatus::Ok;
+        evaluation.detail = None;
     }
 }
 

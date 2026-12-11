@@ -766,3 +766,19 @@ async fn restart_kickstarts_an_active_mac_job_once() {
         ]
     );
 }
+
+#[test]
+fn vps_health_200_resolves_wrapped_lsof_absence() {
+    let mut evaluation =
+        crate::gateway::evaluate_vps_gateway(crate::gateway::GatewayListenerState::Absent, None);
+    evaluation.health = Some(200);
+    apply_vps_health_fallback(&mut evaluation);
+    assert_eq!(evaluation.status, crate::gateway::GatewayStatus::Ok);
+    assert!(evaluation.detail.is_none());
+
+    let mut stopped =
+        crate::gateway::evaluate_vps_gateway(crate::gateway::GatewayListenerState::Absent, None);
+    stopped.health = None;
+    apply_vps_health_fallback(&mut stopped);
+    assert_eq!(stopped.status, crate::gateway::GatewayStatus::Unavailable);
+}
