@@ -25,7 +25,6 @@
 
 namespace watchdog::platform::http_detail {
 namespace {
-using Clock = std::chrono::steady_clock;
 
 std::optional<Address> numeric_address(const std::string& name, std::uint16_t port) {
     Address result;
@@ -83,7 +82,7 @@ std::vector<Address> resolve_system(const std::string& name, std::uint16_t port)
     return results;
 }
 
-Result<std::vector<Address>> resolve(const std::string& name, std::uint16_t port, Deadline end) {
+Result<std::vector<Address>> resolve(const std::string& name, std::uint16_t port, Clock::time_point end) {
     if (auto address = numeric_address(name, port)) return std::vector<Address>{*address};
 
     // A platform resolver can block inside NSS. Limit outstanding lookups even
@@ -115,9 +114,10 @@ Result<std::vector<Address>> resolve(const std::string& name, std::uint16_t port
     return Error::transport;
 }
 
-Result<void> ready(int fd, short events, Deadline end) {
+Result<void> ready(int fd, short events, const Deadline& deadline) {
     for (;;) {
-        const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(end - Clock::now()).count();
+        const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(
+            deadline.expires_at - deadline.now()).count();
         if (remaining <= 0) return Error::deadline;
         const auto timeout = static_cast<int>(std::min<std::chrono::milliseconds::rep>(
             remaining, std::numeric_limits<int>::max()));
@@ -163,28 +163,29 @@ Result<Attempt> begin_connect(const Address& address) {
 // whole request deadline when a later resolver result could connect.
 constexpr auto kFallbackDelay = std::chrono::milliseconds(250);
 
-Result<io::UniqueFd> connect_any(const std::vector<Address>& addresses, Deadline end) {
+Result<io::UniqueFd> connect_any(const std::vector<Address>& addresses, const Deadline& deadline) {
     std::vector<io::UniqueFd> pending;
     pending.reserve(addresses.size());
     std::size_t next = 0;
-    auto next_start = Clock::now();
+    auto next_start = deadline.now();
     while (next < addresses.size() || !pending.empty()) {
-        const auto now = Clock::now();
-        if (now >= end) return Error::deadline;
+        const auto now = deadline.now();
+        if (now >= deadline.expires_at) return Error::deadline;
         if (next < addresses.size() && (pending.empty() || now >= next_start)) {
             auto attempt = begin_connect(addresses[next++]);
             if (!attempt) {
-                next_start = Clock::now();
+                next_start = deadline.now();
                 continue;
             }
             if (!attempt->pending) return std::move(attempt->fd);
             pending.push_back(std::move(attempt->fd));
-            next_start = Clock::now() + kFallbackDelay;
+            next_start = deadline.now() + kFallbackDelay;
             continue;
         }
-        auto wait_until = end;
+        auto wait_until = deadline.expires_at;
         if (next < addresses.size() && next_start < wait_until) wait_until = next_start;
-        const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(wait_until - Clock::now()).count();
+        const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(
+            wait_until - deadline.now()).count();
         if (remaining <= 0) continue;
         std::vector<pollfd> events;
         events.reserve(pending.size());
@@ -243,13 +244,14 @@ private:
 };
 }  // namespace
 
-Result<Stream> Stream::connect(std::string host, std::uint16_t port, bool tls, Deadline end,
+Result<Stream> Stream::connect(std::string host, std::uint16_t port, bool tls, Deadline deadline,
                                const Resolver& resolver) {
-    auto addresses = resolver ? resolver(host, port, end) : resolve(host, port, end);
+    auto addresses = resolver ? resolver(host, port, deadline.expires_at)
+                              : resolve(host, port, deadline.expires_at);
     if (!addresses) return addresses.error();
-    auto fd = connect_any(*addresses, end);
+    auto fd = connect_any(*addresses, deadline);
     if (!fd) return fd.error();
-    Stream stream(std::move(*fd), end);
+    Stream stream(std::move(*fd), std::move(deadline));
     if (tls) {
         const auto verified = stream.enable_tls(host);
         if (!verified) return verified.error();
@@ -258,8 +260,8 @@ Result<Stream> Stream::connect(std::string host, std::uint16_t port, bool tls, D
 }
 
 Result<void> Stream::retry_tls(int ssl_error) const {
-    if (ssl_error == SSL_ERROR_WANT_READ) return ready(fd_.get(), POLLIN, end_);
-    if (ssl_error == SSL_ERROR_WANT_WRITE) return ready(fd_.get(), POLLOUT, end_);
+    if (ssl_error == SSL_ERROR_WANT_READ) return ready(fd_.get(), POLLIN, deadline_);
+    if (ssl_error == SSL_ERROR_WANT_WRITE) return ready(fd_.get(), POLLOUT, deadline_);
     return Error::transport;
 }
 
@@ -281,7 +283,7 @@ Result<void> Stream::enable_tls(const std::string& host) {
     }
     const BlockSigpipe guard;
     if (!guard.active()) return Error::transport;
-    while (Clock::now() < end_) {
+    while (!deadline_.expired()) {
         ERR_clear_error();
         const auto rc = SSL_connect(ssl_.get());
         if (rc == 1) return {};
@@ -295,7 +297,7 @@ Result<void> Stream::write_all(std::string_view bytes) {
     const BlockSigpipe guard;
     if (!guard.active()) return Error::transport;
     while (!bytes.empty()) {
-        if (Clock::now() >= end_) return Error::deadline;
+        if (deadline_.expired()) return Error::deadline;
         if (ssl_) {
             std::size_t written = 0;
             ERR_clear_error();
@@ -314,7 +316,7 @@ Result<void> Stream::write_all(std::string_view bytes) {
             const auto n = ::send(fd_.get(), bytes.data(), bytes.size(), send_flags);
             if (n > 0) bytes.remove_prefix(static_cast<std::size_t>(n));
             else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-                const auto retry = ready(fd_.get(), POLLOUT, end_);
+                const auto retry = ready(fd_.get(), POLLOUT, deadline_);
                 if (!retry) return retry.error();
             } else if (n == 0 || errno != EINTR) return Error::transport;
         }
@@ -325,7 +327,7 @@ Result<void> Stream::write_all(std::string_view bytes) {
 Result<std::size_t> Stream::read(std::span<char> buffer) {
     const BlockSigpipe guard;
     if (!guard.active()) return Error::transport;
-    while (Clock::now() < end_) {
+    while (!deadline_.expired()) {
         if (ssl_) {
             std::size_t received = 0;
             ERR_clear_error();
@@ -339,7 +341,7 @@ Result<std::size_t> Stream::read(std::span<char> buffer) {
             const auto n = ::recv(fd_.get(), buffer.data(), buffer.size(), 0);
             if (n >= 0) return static_cast<std::size_t>(n);
             if (errno == EAGAIN || errno == EWOULDBLOCK) {
-                const auto retry = ready(fd_.get(), POLLIN, end_);
+                const auto retry = ready(fd_.get(), POLLIN, deadline_);
                 if (!retry) return retry.error();
             } else if (errno != EINTR) return Error::transport;
         }
