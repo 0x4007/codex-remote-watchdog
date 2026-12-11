@@ -275,8 +275,8 @@ RunningProcess start_child(const ProcessSpec& spec, UniqueFd descriptor, std::op
 
     SpawnAttributes attributes;
     sigset_t default_signals;
-    ::sigemptyset(&default_signals);
-    ::sigaddset(&default_signals, SIGPIPE);
+    sigemptyset(&default_signals);
+    sigaddset(&default_signals, SIGPIPE);
     check(::posix_spawnattr_setsigdefault(&attributes.value, &default_signals));
     check(::posix_spawnattr_setpgroup(&attributes.value, 0));
     check(::posix_spawnattr_setflags(&attributes.value, spawn_flags));
@@ -393,18 +393,18 @@ ssize_t write_pipe(int descriptor, const std::uint8_t* bytes, std::size_t length
     sigset_t signals;
     sigset_t previous;
     sigset_t pending;
-    ::sigemptyset(&signals);
-    ::sigaddset(&signals, SIGPIPE);
+    sigemptyset(&signals);
+    sigaddset(&signals, SIGPIPE);
     const int mask_error = ::pthread_sigmask(SIG_BLOCK, &signals, &previous);
     if (mask_error != 0) {
         errno = mask_error;
         return -1;
     }
-    const bool was_pending = ::sigpending(&pending) == 0 && ::sigismember(&pending, SIGPIPE) == 1;
+    const bool was_pending = ::sigpending(&pending) == 0 && sigismember(&pending, SIGPIPE) == 1;
     const auto count = ::write(descriptor, bytes, length);
     const int error = errno;
     if (count < 0 && error == EPIPE && !was_pending &&
-        ::sigpending(&pending) == 0 && ::sigismember(&pending, SIGPIPE) == 1) {
+        ::sigpending(&pending) == 0 && sigismember(&pending, SIGPIPE) == 1) {
         int signal = 0;
         static_cast<void>(::sigwait(&signals, &signal));
     }
