@@ -64,6 +64,9 @@ TEST_CASE("config repair retains comments, quoted provider names, inline tables 
          "features.api_key_model_discovery = false # operator\n[model_providers.'team.ü']\n" + url + "\n# keep me\n"},
         {"model_providers.'team.ü'.name = 'ç'\nfeatures = {}\n",
          "model_providers.'team.ü'.name = 'ç'\nmodel_providers.'team.ü'." + url + "\nfeatures = { api_key_model_discovery = true }\n"},
+        {"model_providers . 'team.ü'  . name='keep'\nfeatures . extra=false\n",
+         "model_providers . 'team.ü'  . name='keep'\nmodel_providers . 'team.ü'  ." + url +
+         "\nfeatures . extra=false\nfeatures .api_key_model_discovery = true\n"},
         {"model_providers = { 'team.ü' = { x=1 } }\nfeatures = { # preserve\n x=1,\n}\n",
          "model_providers = { 'team.ü' = { x=1 , " + url + " } }\nfeatures = { # preserve\n x=1, api_key_model_discovery = true ,\n}\n"},
         {"[model_providers.'team.ü'.nested]\nx=1\n[features.more]\nx=2\n",
@@ -121,6 +124,34 @@ TEST_CASE("config edits use original byte positions after a multiline Unicode va
     CHECK(field(result.fields, "provider") == core::Json("org.ü🦀"));
     CHECK(read_fixture(path) == provider + inline_provider +
         " , model_catalog_url = \"http://127.0.0.1:7999/v1/models\" } } # note 🦀\n\n[features]\napi_key_model_discovery = true\n");
+}
+
+TEST_CASE("config repair preserves child table comments and multiline string bytes") {
+    const TempHome home("wd-config-encoding-");
+    const auto path = home.path() / ".codex/config.toml";
+    const std::string original = "\xef\xbb\xbfmodel_provider = 'uos'\r\nnote = '''left\r\n# text'''\r\n"
+        "\r\n# keep child comment\r\n  [model_providers.uos.extra]\r\nx=1\r\n"
+        "\r\n# keep flags\r\n[features.extra]\r\nx=2";
+    write_fixture(path, original);
+    const auto edited = ensure_config(home.path());
+    REQUIRE(edited.ok == true);
+    CHECK(read_fixture(path) == "model_provider = 'uos'\nnote = '''left\r\n# text'''\n"
+        "\n[model_providers.uos]\nmodel_catalog_url = \"http://127.0.0.1:7999/v1/models\"\n"
+        "\n# keep child comment\n  [model_providers.uos.extra]\nx=1\n"
+        "\n[features]\napi_key_model_discovery = true\n\n# keep flags\n[features.extra]\nx=2\n");
+    REQUIRE(field(edited.fields, "backup").as_string());
+    CHECK(read_fixture(*field(edited.fields, "backup").as_string()) == original);
+
+    const std::string complete = "\xef\xbb\xbfmodel_provider='uos'\r\n[model_providers.uos]\r\n"
+        "model_catalog_url='keep'\r\n[features]\r\napi_key_model_discovery=false";
+    write_fixture(path, complete);
+    const auto mtime = std::filesystem::last_write_time(path);
+    const auto unchanged = ensure_config(home.path());
+    REQUIRE(unchanged.ok == true);
+    CHECK(field(unchanged.fields, "changed") == core::Json(core::JsonArray{}));
+    CHECK(core::find(unchanged.fields, "backup") == nullptr);
+    CHECK(read_fixture(path) == complete);
+    CHECK(std::filesystem::last_write_time(path) == mtime);
 }
 
 TEST_CASE("catalog facts retain pagination, presence, duplicate IDs and the 500-model limit") {

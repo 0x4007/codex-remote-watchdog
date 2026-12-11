@@ -57,6 +57,10 @@ request variants. Config repair holds a directory lock, parses the document,
 and inserts missing assignments at offsets in the original TOML. On a change
 it backs up the original bytes beside the config and preserves permissions.
 A second call returns an empty `changed` array without touching the file.
+On an edited file the writer retains child-table comments, dotted-key
+spacing and multiline string bytes. It keeps existing interleaved
+assignments in source order. Rust's TOML formatter can regroup those
+assignments when it writes a modified document.
 
 ## Rust test mapping
 

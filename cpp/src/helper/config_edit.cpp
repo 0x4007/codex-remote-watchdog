@@ -22,15 +22,14 @@ public:
         const toml::table* inline_parent = nullptr;
         std::string absolute;
         std::string relative;
-        for (const auto key : path) {
-            const auto it = parent->find(key);
+        for (std::size_t index = 0; index < path.size(); ++index) {
+            const auto it = parent->find(path[index]);
             if (it == parent->end()) {
                 // A new features table precedes the document's trailing comments.
-                return lines_after(last_statement(root), "\n[features]\n" + assignment + "\n");
+                return lines_after(preceding_statement_end(root, text_.size()), "\n[features]\n" + assignment + "\n");
             }
-            const auto spelling = source_.slice(it->first.source());
-            append_key(absolute, spelling);
-            append_key(relative, spelling);
+            append_key(absolute, it->first, index + 1 < path.size());
+            append_key(relative, it->first, true);
             parent = it->second.as_table();
             if (parent->is_inline()) {
                 inline_parent = parent;
@@ -43,9 +42,8 @@ public:
         const auto start = source_.offset(parent->source().begin);
         if (!inline_parent && text_[start] == '[' && !explicit_header(*parent)) {
             // [parent.child] implicitly declared parent. Give parent a header
-            // before the first child, keeping its previous header and keys.
-            const auto line = text_.rfind('\n', start);
-            const auto pos = line == std::string_view::npos ? 0 : line + 1;
+            // before the first child's comments, whitespace and header.
+            const auto pos = preceding_statement_end(root, start);
             return insert(pos, "\n[" + absolute + "]\n" + assignment + "\n");
         }
         if (!relative.empty()) assignment = relative + "." + assignment;
@@ -53,13 +51,44 @@ public:
         return lines_after(local_values_end(*parent), assignment + "\n");
     }
 
+    std::string encode_layout(const toml::table& root) const {
+        // toml_edit emits LF after statements and in surrounding whitespace.
+        // The literal spelling of a multiline value retains its embedded CRLF.
+        std::vector<bool> in_string;
+        if (text_.find('\r') != std::string_view::npos) {
+            in_string.resize(text_.size());
+            mark_multiline_strings(root, in_string);
+        }
+        std::string result;
+        result.reserve(text_.size() + 1);
+        const std::size_t start = text_.starts_with("\xef\xbb\xbf") ? 3U : 0U;
+        for (auto i = start; i < text_.size(); ++i) {
+            if (text_[i] != '\r' || in_string[i]) result += text_[i];
+        }
+        if (!text_.ends_with('\n') && preceding_statement_end(root, text_.size()) == text_.size())
+            result += '\n';
+        return result;
+    }
+
 private:
     std::string_view text_;
     credentials::TomlSource source_;
 
-    static void append_key(std::string& path, std::string_view key) {
-        if (!path.empty()) path += '.';
-        path += key;
+    void append_key(std::string& path, const toml::key& key, bool followed_by_key) const {
+        auto first = source_.offset(key.source().begin);
+        auto last = source_.offset(key.source().end);
+        if (!path.empty()) {
+            path += '.';
+            if (first > 0) {
+                const auto dot = text_.find_last_not_of(" \t", first - 1);
+                if (dot != std::string_view::npos && text_[dot] == '.') first = dot + 1;
+            }
+        }
+        if (followed_by_key) {
+            const auto dot = text_.find_first_not_of(" \t", last);
+            if (dot != std::string_view::npos && text_[dot] == '.') last = dot;
+        }
+        path.append(text_.substr(first, last - first));
     }
 
     bool explicit_header(const toml::table& table) const {
@@ -95,17 +124,36 @@ private:
         return end;
     }
 
-    std::size_t last_statement(const toml::table& table) const {
-        auto end = local_values_end(table);
+    std::size_t preceding_statement_end(const toml::table& table, std::size_t before) const {
+        std::size_t end = 0;
+        const auto include_line = [&](std::size_t at) {
+            const auto next = line_end(at);
+            if (next <= before) end = std::max(end, next);
+        };
+        const auto start = source_.offset(table.source().begin);
+        if (start < before && text_[start] == '[') include_line(start);
         for (const auto& [key, node] : table) {
             if (const auto* child = node.as_table(); child && !child->is_inline()) {
-                end = std::max(end, last_statement(*child));
+                end = std::max(end, preceding_statement_end(*child, before));
             } else if (table_array(node)) {
                 for (const auto& element : *node.as_array())
-                    end = std::max(end, last_statement(*element.as_table()));
+                    end = std::max(end, preceding_statement_end(*element.as_table(), before));
+            } else {
+                include_line(source_.offset(node.source().end));
             }
         }
         return end;
+    }
+
+    void mark_multiline_strings(const toml::node& node, std::vector<bool>& in_string) const {
+        if (const auto* table = node.as_table()) {
+            for (const auto& [key, value] : *table) mark_multiline_strings(value, in_string);
+        } else if (const auto* array = node.as_array()) {
+            for (const auto& value : *array) mark_multiline_strings(value, in_string);
+        } else if (node.is_string() && node.source().begin.line != node.source().end.line) {
+            const auto end = source_.offset(node.source().end);
+            for (auto i = source_.offset(node.source().begin); i < end; ++i) in_string[i] = true;
+        }
     }
 
     std::size_t last_inline_value_end(const toml::table& table) const {
@@ -177,6 +225,8 @@ core::Result<ConfigEdit, std::string> add_catalog_keys(std::string_view original
         if (!document || (*document)["features"]["api_key_model_discovery"].value_exact<bool>() != true)
             return std::string("config write failed");
     }
+    if (text.starts_with("\xef\xbb\xbf") || text.find('\r') != std::string::npos || !text.ends_with('\n'))
+        text = TableEditor(text).encode_layout(*document);
     edit.updated = std::move(text);
     return edit;
 }
