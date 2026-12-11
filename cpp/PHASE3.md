@@ -6,7 +6,7 @@ After a restart, read this checklist and `git log --oneline` before resuming.
 ## Checklist
 
 - [x] Map the Rust modules, tests, frozen dependencies and platform boundary.
-- [ ] Port credential policy, identity, bindings, promotion and access operations.
+- [x] Port credential policy, identity, bindings, promotion and access operations.
 - [ ] Port gateway health, listener evidence and recovery eligibility.
 - [ ] Port the helper engine, all 17 verbs and keys-only config repair.
 - [ ] Compare the offline tests with the Rust oracle.
@@ -38,6 +38,13 @@ Only primary participates in the access-sharing vocabulary. The December
 10 entry in `DECISIONS.md` retires Ubiquity. At this revision the October
 14 and October 20 decisions and the Rust import path specify a stable owner,
 independent native refresh chains, identity checks and destination CAS.
+
+Credential import validates the candidate, then locks the existing destination
+directory across the generation/owner readback, pending binding, 0600 rename
+and committed binding. Competing helpers use the same inode even after a
+store replacement. The atomic promotion fixture checks a losing concurrent
+import and readback of both owner records. A new primary store requires true
+absence. Registry discovery supplies its existing alias when present.
 
 ## Rust test mapping
 
