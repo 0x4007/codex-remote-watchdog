@@ -1,6 +1,7 @@
 #include "watchdog/platform/home.hpp"
 
 #include "home_detail.hpp"
+#include "wire_detail.hpp"
 #include "watchdog/platform/digest.hpp"
 
 #include <toml++/toml.hpp>
@@ -306,7 +307,11 @@ std::optional<AccessBinding> current_binding(const std::filesystem::path& home, 
             continue;
         }
         const auto value = core::parse_json(**input);
-        const auto binding = value ? access_binding(*value, "export") : std::nullopt;
+        if (!value) {
+            continue;
+        }
+        const auto envelope = wire_detail::access_envelope(*value);
+        const auto binding = envelope ? access_binding(*envelope, "export") : std::nullopt;
         if (binding && matches_identity(*binding, identity, bytes)) {
             return binding;
         }

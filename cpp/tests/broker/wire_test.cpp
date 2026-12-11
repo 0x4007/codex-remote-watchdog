@@ -202,5 +202,17 @@ TEST_CASE("integer_fields_use_serde_number_types") {
     CHECK(wire::decode_reply(R"({"id":1,"status":"error","code":"-0"})"));
 }
 
+TEST_CASE("candidate accepts a floating representation of a large generic number") {
+    constexpr auto input =
+        R"({"id":1,"op":"network-usage-candidate","profile":"primary","envelope":{"ownerHost":"vps","ownerProfile":"primary","sourceSha256":"fixture","leafSha256":"fixture","accountIdHash":"fixture","userIdHash":"fixture","large":18446744073709551616,"sharing":"access-only-v1","op":"import"}})";
+    const auto decoded = wire::decode_envelope(input);
+    REQUIRE(decoded);
+    const auto& envelope = std::get<wire::NetworkUsageCandidate>(decoded->request).envelope;
+    const auto* large = envelope.get("large");
+    REQUIRE(large);
+    CHECK_FALSE(large->as_u64());
+    CHECK(large->as_f64() == 18446744073709551616.0);
+}
+
 }  // namespace
 }  // namespace watchdog::platform

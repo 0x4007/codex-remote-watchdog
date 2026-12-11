@@ -488,14 +488,19 @@ TEST_CASE("usage candidate checks generation and derives identity before transpo
     write(profile_home / "config.toml", "cli_auth_credentials_store = \"file\"\n");
 
     for (const std::string_view scenario : {"missing", "wrong-profile", "wrong-account", "removed-endpoint",
-                                            "removed-read", "current", "bad-generation", "wrong-owner"}) {
+                                            "removed-read", "current", "bad-generation", "wrong-owner",
+                                            "malformed-owner"}) {
         CAPTURE(scenario);
         std::optional<std::string> expected;
-        if (scenario == "current" || scenario == "bad-generation" || scenario == "wrong-owner") {
+        if (scenario == "current" || scenario == "bad-generation" || scenario == "wrong-owner"
+            || scenario == "malformed-owner") {
             write(profile_home / "auth.json", leaf);
             auto binding = candidate;
             core::set(*binding.as_object(), "op", "export");
             core::set(*binding.as_object(), "ownerHost", scenario == "wrong-owner" ? "mac" : "vps");
+            if (scenario == "malformed-owner") {
+                core::set(*binding.as_object(), "auth", core::JsonObject{});
+            }
             write(core::state_root(home) / "access-primary.json", core::serialize_json(binding));
             expected = scenario == "bad-generation" ? std::string(64, 'b') : digest(leaf);
         }

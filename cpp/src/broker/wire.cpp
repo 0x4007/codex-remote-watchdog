@@ -1,5 +1,7 @@
 #include "watchdog/platform/wire.hpp"
 
+#include "wire_detail.hpp"
+
 #include <simdjson.h>
 
 #include <algorithm>
@@ -48,6 +50,15 @@ JsonObject ordered_members(const Json& input, std::initializer_list<std::string_
     return result;
 }
 
+std::string_view required_string(const Json& input, std::string_view key) {
+    const auto* member = input.get(key);
+    const auto* text = member ? member->as_string() : nullptr;
+    if (!text) {
+        throw InvalidJson{};
+    }
+    return *text;
+}
+
 void append_extra(JsonObject& to, const Json& from,
                   std::initializer_list<std::string_view> typed_names) {
     for (const auto& [key, member] : *from.as_object()) {
@@ -59,6 +70,16 @@ void append_extra(JsonObject& to, const Json& from,
 
 Json canonical_access_candidate(const Json& value) {
     const auto access = core::sorted_json(value);
+    const auto host = required_string(access, "ownerHost");
+    const auto op = required_string(access, "op");
+    if ((host != "pi" && !core::parse_host_id(host))
+        || required_string(access, "ownerProfile") != "primary"
+        || (op != "export" && op != "import" && op != "adopt" && op != "gateway-pool-repair")) {
+        throw InvalidJson{};
+    }
+    for (const auto key : {"sourceSha256", "leafSha256", "accountIdHash", "userIdHash", "sharing"}) {
+        static_cast<void>(required_string(access, key));
+    }
     auto result = ordered_members(access, {"ownerHost", "ownerProfile", "sourceSha256",
                                            "leafSha256", "accountIdHash", "userIdHash"});
     append_extra(result, access, {"ownerHost", "ownerProfile", "sourceSha256", "leafSha256",
@@ -66,12 +87,19 @@ Json canonical_access_candidate(const Json& value) {
     auto tags = ordered_members(access, {"sharing", "op"});
     result.insert(result.end(), std::make_move_iterator(tags.begin()), std::make_move_iterator(tags.end()));
     if (const auto* input = access.get("auth"); input && !input->is_null()) {
+        if (required_string(*input, "auth_mode") != "chatgptAuthTokens") {
+            throw InvalidJson{};
+        }
         auto auth = ordered_members(*input, {"auth_mode", "OPENAI_API_KEY", "tokens"});
         const auto& input_tokens = auth.back().second;
+        for (const auto key : {"id_token", "access_token", "refresh_token", "account_id"}) {
+            static_cast<void>(required_string(input_tokens, key));
+        }
         auto tokens = ordered_members(input_tokens, {"id_token", "access_token", "refresh_token", "account_id"});
         append_extra(tokens, input_tokens, {"id_token", "access_token", "refresh_token", "account_id"});
         auth.back().second = std::move(tokens);
         if (const auto* refresh = input->get("last_refresh"); refresh && !refresh->is_null()) {
+            static_cast<void>(required_string(*input, "last_refresh"));
             auth.emplace_back("last_refresh", *refresh);
         }
         append_extra(auth, *input, {"auth_mode", "OPENAI_API_KEY", "tokens", "last_refresh"});
@@ -163,9 +191,9 @@ JsonObject request_fields(const Request& request) {
     }, request);
 }
 
-class Reader {
+class ReplyReader {
 public:
-    explicit Reader(simdjson::dom::element element) : object_(element.get_object().value()) {}
+    explicit ReplyReader(simdjson::dom::element element) : object_(element.get_object().value()) {}
 
     [[nodiscard]] simdjson::dom::element get(std::string_view name) const {
         const auto member = optional(name);
@@ -202,14 +230,6 @@ public:
         return std::string(get(name).get_string().value());
     }
 
-    [[nodiscard]] std::optional<std::string> optional_string(std::string_view name) const {
-        const auto member = optional(name);
-        if (!member || member->is_null()) {
-            return std::nullopt;
-        }
-        return std::string(member->get_string().value());
-    }
-
     [[nodiscard]] bool boolean(std::string_view name) const { return get(name).get_bool().value(); }
 
     template <class T>
@@ -231,6 +251,67 @@ public:
 
 private:
     simdjson::dom::object object_;
+};
+
+class RequestReader {
+public:
+    explicit RequestReader(const Json& value) : value_(value) {
+        if (!value_.as_object()) {
+            throw InvalidJson{};
+        }
+    }
+
+    [[nodiscard]] const Json& get(std::string_view name) const {
+        const auto* member = optional(name);
+        if (!member) {
+            throw InvalidJson{};
+        }
+        return *member;
+    }
+
+    [[nodiscard]] const Json* optional(std::string_view name) const { return value_.get(name); }
+
+    void fields(std::initializer_list<std::string_view> allowed, std::string_view tag = {}) const {
+        for (const auto& [key, member] : *value_.as_object()) {
+            if ((!tag.empty() && (key == tag || key == "id"))
+                || std::ranges::find(allowed, key) != allowed.end()) {
+                continue;
+            }
+            throw InvalidJson{};
+        }
+    }
+
+    [[nodiscard]] std::string str(std::string_view name) const {
+        return std::string(required_string(value_, name));
+    }
+
+    [[nodiscard]] std::optional<std::string> optional_string(std::string_view name) const {
+        const auto* member = optional(name);
+        if (!member || member->is_null()) {
+            return std::nullopt;
+        }
+        return str(name);
+    }
+
+    [[nodiscard]] bool boolean(std::string_view name) const {
+        const auto value = get(name).as_bool();
+        if (!value) {
+            throw InvalidJson{};
+        }
+        return *value;
+    }
+
+    template <class T>
+    [[nodiscard]] T number(std::string_view name) const {
+        const auto value = get(name).as_u64();
+        if (!value || *value > std::numeric_limits<T>::max()) {
+            throw InvalidJson{};
+        }
+        return static_cast<T>(*value);
+    }
+
+private:
+    const Json& value_;
 };
 
 std::vector<std::string> read_strings(simdjson::dom::element member) {
@@ -257,13 +338,47 @@ std::vector<std::uint8_t> read_bytes(simdjson::dom::element member) {
     return result;
 }
 
-Facts read_facts(const Reader& fields) {
+std::vector<std::string> read_strings(const Json& member) {
+    const auto* array = member.as_array();
+    if (!array) {
+        throw InvalidJson{};
+    }
+    std::vector<std::string> result;
+    result.reserve(array->size());
+    for (const auto& item : *array) {
+        const auto* text = item.as_string();
+        if (!text) {
+            throw InvalidJson{};
+        }
+        result.push_back(*text);
+    }
+    return result;
+}
+
+std::vector<std::uint8_t> read_bytes(const Json& member) {
+    const auto* array = member.as_array();
+    if (!array) {
+        throw InvalidJson{};
+    }
+    std::vector<std::uint8_t> result;
+    result.reserve(array->size());
+    for (const auto& item : *array) {
+        const auto byte = item.as_u64();
+        if (!byte || *byte > 255) {
+            throw InvalidJson{};
+        }
+        result.push_back(static_cast<std::uint8_t>(*byte));
+    }
+    return result;
+}
+
+Facts read_facts(const RequestReader& fields) {
     fields.fields({"host", "reason", "relay_status", "daemon_credential_stale", "app_server_version",
                    "codex_version", "daemon_log_tail", "pool_state", "recovery_attempts"});
     std::optional<bool> stale;
-    const auto stale_member = fields.optional("daemon_credential_stale");
+    const auto* stale_member = fields.optional("daemon_credential_stale");
     if (stale_member && !stale_member->is_null()) {
-        stale = stale_member->get_bool().value();
+        stale = fields.boolean("daemon_credential_stale");
     }
     return Facts{fields.str("host"), fields.str("reason"), fields.optional_string("relay_status"),
                  stale, fields.optional_string("app_server_version"), fields.optional_string("codex_version"),
@@ -281,36 +396,7 @@ core::ExecutionTarget read_target(std::string_view name) {
     throw InvalidJson{};
 }
 
-void validate_access_wire(const Reader& envelope) {
-    const auto owner_host = envelope.str("ownerHost");
-    if ((owner_host != "pi" && !core::parse_host_id(owner_host))
-        || envelope.str("ownerProfile") != "primary") {
-        throw InvalidJson{};
-    }
-    const auto op = envelope.str("op");
-    if (op != "export" && op != "import" && op != "adopt" && op != "gateway-pool-repair") {
-        throw InvalidJson{};
-    }
-    for (const auto key : {"sourceSha256", "leafSha256", "accountIdHash", "userIdHash", "sharing"}) {
-        static_cast<void>(envelope.get(key).get_string().value());
-    }
-    const auto member = envelope.optional("auth");
-    if (!member || member->is_null()) {
-        return;
-    }
-    const Reader auth(*member);
-    if (auth.str("auth_mode") != "chatgptAuthTokens") {
-        throw InvalidJson{};
-    }
-    static_cast<void>(auth.get("OPENAI_API_KEY"));
-    static_cast<void>(auth.optional_string("last_refresh"));
-    const Reader tokens(auth.get("tokens"));
-    for (const auto key : {"id_token", "access_token", "refresh_token", "account_id"}) {
-        static_cast<void>(tokens.get(key).get_string().value());
-    }
-}
-
-Request read_request(const Reader& fields, std::string_view encoded) {
+Request read_request(const RequestReader& fields) {
     const auto op = fields.str("op");
     const auto allow = [&](std::initializer_list<std::string_view> keys) { fields.fields(keys, "op"); };
     if (op == "bootstrap") {
@@ -320,7 +406,7 @@ Request read_request(const Reader& fields, std::string_view encoded) {
     if (op == "run-helper") {
         allow({"target", "args", "stdin", "deadline_ms"});
         std::optional<std::vector<std::uint8_t>> input;
-        const auto member = fields.optional("stdin");
+        const auto* member = fields.optional("stdin");
         if (member && !member->is_null()) {
             input = read_bytes(*member);
         }
@@ -334,16 +420,7 @@ Request read_request(const Reader& fields, std::string_view encoded) {
     }
     if (op == "network-usage-candidate") {
         allow({"profile", "envelope"});
-        const auto raw_envelope = fields.get("envelope");
-        validate_access_wire(Reader(raw_envelope));
-        // Use the foundation's serde-compatible number conversion for generic
-        // fields inside the credential contract.
-        const auto document = core::parse_json(encoded);
-        const auto* envelope = document ? document->get("envelope") : nullptr;
-        if (!envelope) {
-            throw InvalidJson{};
-        }
-        return NetworkUsageCandidate{fields.str("profile"), canonical_access_candidate(*envelope)};
+        return NetworkUsageCandidate{fields.str("profile"), canonical_access_candidate(fields.get("envelope"))};
     }
     if (op == "network-release") {
         allow({});
@@ -351,7 +428,7 @@ Request read_request(const Reader& fields, std::string_view encoded) {
     }
     if (op == "network-system-one") {
         allow({"facts"});
-        return NetworkSystemOne{read_facts(Reader(fields.get("facts")))};
+        return NetworkSystemOne{read_facts(RequestReader(fields.get("facts")))};
     }
     if (op == "network-notify") {
         allow({"issue_key", "title", "message", "priority", "tags"});
@@ -509,7 +586,7 @@ void write_http(Writer& writer, const Http& val) {
     writer.add("]");
 }
 
-Response read_response(const Reader& fields) {
+Response read_response(const ReplyReader& fields) {
     const auto status = fields.str("status");
     const auto allow = [&](std::initializer_list<std::string_view> keys) {
         fields.fields(keys, "status");
@@ -522,7 +599,7 @@ Response read_response(const Reader& fields) {
     }
     if (status == "process") {
         allow({"output"});
-        const Reader output(fields.get("output"));
+        const ReplyReader output(fields.get("output"));
         output.fields({"code", "timed_out", "stdout", "stderr", "stdout_truncated",
                        "stderr_truncated", "duration_ms"});
         std::optional<std::int32_t> code;
@@ -537,7 +614,7 @@ Response read_response(const Reader& fields) {
     }
     if (status == "http") {
         allow({"reply", "headers"});
-        const Reader value(fields.get("reply"));
+        const ReplyReader value(fields.get("reply"));
         value.fields({"status", "body", "truncated"});
         std::vector<std::pair<std::string, std::string>> headers;
         const auto pairs = fields.get("headers").get_array().value();
@@ -698,17 +775,13 @@ core::Result<Envelope, IpcError> decode_envelope(std::string_view bytes) {
     if (bytes.size() > MAX_FRAME_BYTES) {
         return frame_too_large;
     }
-    try {
-        const auto zeroes = signed_zero_tokens(bytes);
-        const auto input = zeroes ? std::string_view(*zeroes) : bytes;
-        simdjson::dom::parser parser;
-        if (input.starts_with("\xef\xbb\xbf") || parser.allocate(input.size(), 128)) {
-            return json_error;
-        }
-        const Reader reader(parser.parse(input.data(), input.size()).value());
-        return Envelope{reader.number<std::uint64_t>("id"), read_request(reader, bytes)};
-    } catch (const simdjson::simdjson_error&) {
+    const auto parsed = core::parse_json(bytes);
+    if (!parsed) {
         return json_error;
+    }
+    try {
+        const RequestReader reader(*parsed);
+        return Envelope{reader.number<std::uint64_t>("id"), read_request(reader)};
     } catch (const InvalidJson&) {
         return json_error;
     }
@@ -725,7 +798,7 @@ core::Result<Reply, IpcError> decode_reply(std::string_view bytes) {
         if (input.starts_with("\xef\xbb\xbf") || parser.allocate(input.size(), 128)) {
             return json_error;
         }
-        const Reader reader(parser.parse(input.data(), input.size()).value());
+        const ReplyReader reader(parser.parse(input.data(), input.size()).value());
         return Reply{reader.number<std::uint64_t>("id"), read_response(reader)};
     } catch (const simdjson::simdjson_error&) {
         return json_error;
@@ -735,3 +808,15 @@ core::Result<Reply, IpcError> decode_reply(std::string_view bytes) {
 }
 
 }  // namespace watchdog::platform::wire
+
+namespace watchdog::platform::wire_detail {
+
+core::Result<core::Json, IpcError> access_envelope(const core::Json& value) {
+    try {
+        return wire::canonical_access_candidate(value);
+    } catch (const wire::InvalidJson&) {
+        return wire::json_error;
+    }
+}
+
+}  // namespace watchdog::platform::wire_detail
