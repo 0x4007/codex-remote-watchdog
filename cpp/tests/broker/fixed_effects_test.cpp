@@ -1,4 +1,7 @@
 #include "runtime_fixture.hpp"
+#include "../../src/broker/fixed_internal.hpp"
+
+#include <array>
 
 namespace watchdog::platform::tests {
 namespace {
@@ -29,6 +32,43 @@ TEST_CASE("refresh_owner_start_and_stop_use_only_the_selected_profile") {
         require_error(runtime.fixed_operation(fixed::NativeOwnerDaemonStop{id("pavlovcik")}), core::RuntimeError::denied);
     });
     CHECK_FALSE(fs::exists(f.log));
+}
+
+TEST_CASE("fixed owner specifications use the admitted primary alias") {
+    const FixedHome f;
+    const auto alias = f.home / ".codex-primary";
+    write(alias / "auth.json", "{}");
+    write(f.codex, R"(#!/bin/sh
+printf '%s\n' "$HOME" "$CODEX_HOME" "$#" "$@" >> "$HOME/fixed-calls.log"
+)", 0755);
+    const auto target = fixture_target();
+    const auto grant = admit_helper_for_fixture(f.home, target, refresh("primary").remote_args());
+    REQUIRE(grant);
+    const auto primary = id("primary");
+    REQUIRE(grant->profile_config_home(primary) == alias);
+    const auto release = fixture_release(f.tmp.path / "release", target);
+    const std::array<core::FixedOperation, 2> operations{
+        fixed::NativeOwnerDaemonStart{primary}, fixed::NativeOwnerDaemonStop{primary}};
+
+    local_broker(*grant, [&](BrokerRuntime& runtime) {
+        for (const auto& operation : operations) {
+            require_error(runtime.fixed_operation(operation), core::RuntimeError::denied);
+        }
+    });
+    REQUIRE_FALSE(fs::exists(f.log));
+
+    // Drive the retained owner effect directly against the fixture executable.
+    const fixed_detail::Executor executor{*grant, release};
+    for (const auto& operation : operations) {
+        const auto spec = executor.fixed_spec(operation);
+        REQUIRE(spec);
+        REQUIRE(spec->program == f.codex);
+        const auto result = executor.run(*spec);
+        REQUIRE(result);
+        CHECK(result->code == 0);
+    }
+    const auto prefix = f.home.string() + "\n" + alias.string() + "\n3\napp-server\ndaemon\n";
+    CHECK(read(f.log) == prefix + "start\n" + prefix + "stop\n");
 }
 
 TEST_CASE("restart_family_has_remote_stop_not_transient_owner_stop") {

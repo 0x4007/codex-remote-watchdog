@@ -125,25 +125,26 @@ Result<Spec> Executor::fixed_spec(const Operation& op) const {
         return Error::invalid_request;
 #endif
     }
-    auto profile = *core::ProfileId::parse("primary");
+    const auto primary = *core::ProfileId::parse("primary");
+    auto codex_home = core::profile_config_home(grant.home(), primary);
     std::vector<std::string> args;
     if (const auto* version = std::get_if<fx::VersionRead>(&op)) {
         if (version->kind == core::VersionReadKind::cli) args = {"--version"};
         else args = {"app-server", "daemon", "version"};
     } else if (const auto* start = std::get_if<fx::NativeOwnerDaemonStart>(&op)) {
-        profile = start->profile;
+        codex_home = grant.profile_config_home(start->profile);
         args = {"app-server", "daemon", "start"};
     } else if (const auto* stop = std::get_if<fx::NativeOwnerDaemonStop>(&op)) {
-        profile = stop->profile;
+        codex_home = grant.profile_config_home(stop->profile);
         args = {"app-server", "daemon", "stop"};
     } else if (const auto* enable = std::get_if<fx::NativeRemoteEnable>(&op)) {
-        profile = enable->profile;
+        codex_home = core::profile_config_home(grant.home(), enable->profile);
         args = {"remote-control", "start", "--json"};
     } else if (const auto* recover = std::get_if<fx::NativeRemoteRecover>(&op)) {
-        profile = recover->profile;
+        codex_home = core::profile_config_home(grant.home(), recover->profile);
         args = {"remote-control", "start", "--json"};
     } else if (const auto* remote_stop = std::get_if<fx::NativeRemoteStop>(&op)) {
-        profile = remote_stop->profile;
+        codex_home = core::profile_config_home(grant.home(), remote_stop->profile);
         args = {"remote-control", "stop", "--json"};
     } else if (std::holds_alternative<fx::CodexUpdate>(op)) {
         args = {"update"};
@@ -152,7 +153,7 @@ Result<Spec> Executor::fixed_spec(const Operation& op) const {
     }
     auto program = resolve_codex();
     if (!program) return program.error();
-    Env env{{"HOME", grant.home().string()}, {"CODEX_HOME", core::profile_config_home(grant.home(), profile).string()}};
+    Env env{{"HOME", grant.home().string()}, {"CODEX_HOME", codex_home.string()}};
     return spec(*program, std::move(args), duration, std::move(env));
 }
 
