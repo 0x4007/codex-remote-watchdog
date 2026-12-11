@@ -387,15 +387,18 @@ std::optional<ValidationCacheEntry> read_validation(const Json& value) {
         return std::nullopt;
     }
 
-    const auto* http = value.get("httpStatus");
+    std::optional<std::uint16_t> http_status;
+    if (const auto* http = value.get("httpStatus")) {
+        if (const auto number = http->as_u64(); number && std::in_range<std::uint16_t>(*number)) {
+            http_status = static_cast<std::uint16_t>(*number);
+        }
+    }
     const auto* detail = value.get("detail");
-    const auto status = http ? http->as_u64() : std::nullopt;
     const auto* text = detail ? detail->as_string() : nullptr;
     return ValidationCacheEntry{
         *sha_text,
         *parsed_class,
-        status && *status <= std::numeric_limits<std::uint16_t>::max()
-            ? std::optional(static_cast<std::uint16_t>(*status)) : std::nullopt,
+        http_status,
         text ? std::optional(*text) : std::nullopt,
         *checked_ms,
     };
