@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Measure the memory charged to each native-cycle scope on the Pi."""
+
+import argparse
+from contextlib import suppress
+import json
+import os
+from pathlib import Path
+import re
+import selectors
+import signal
+import stat
+from statistics import median
+import subprocess
+import sys
+import time
+
+
+SAFEPI = Path("/usr/local/bin/safepi")
+RELEASES = (".local", "lib", "codex-remote-watchdog", "releases")
+SCOPE_FIELDS = (b"MemoryCurrent", b"MemoryPeak")
+MAX_CYCLES = 32
+MAX_SCOPE_BYTES = 256 * 1024
+MAX_FIXTURE_BYTES = 1024 * 1024
+# Keep an even-sized sample's half-byte median exact as a JSON number.
+MAX_MEMORY_BYTES = 1 << 52
+# Allow the scope's 240s runtime, 30s stop timeout and a bounded readback.
+CYCLE_TIMEOUT = 300
+
+
+class MeasurementError(ValueError):
+    pass
+
+
+class UsageParser(argparse.ArgumentParser):
+    def error(self, _message):
+        self.print_usage(sys.stderr)
+        self.exit(64, "cpp-measure-cycle: expected an absolute release root and cycle count (1–32)\n")
+
+
+def release_root(value):
+    root = Path(value)
+    if (root.anchor != "/" or ".." in root.parts or root.name != "linux-arm64"
+            or root.parts[-6:-2] != RELEASES or not re.fullmatch("[0-9a-f]{40}", root.parent.name)
+            or any(ord(char) < 32 or ord(char) == 127 for char in value)):
+        raise MeasurementError("release root must end in .local/lib/codex-remote-watchdog/releases/<source-sha>/linux-arm64")
+    return root
+
+
+def release_launcher(root):
+    if root.resolve(strict=True) != root or not root.is_dir():
+        raise MeasurementError("release root must be a real directory without symlink components")
+    current = root.parents[2] / "current"
+    with suppress(FileNotFoundError):
+        if not stat.S_ISLNK(current.lstat().st_mode):
+            raise MeasurementError("current selector must be a symlink")
+        if current.samefile(root):
+            raise MeasurementError("release root is referenced by current")
+
+    controller = root / "run-controller"
+    if not stat.S_ISREG(controller.lstat().st_mode) or not os.access(controller, os.X_OK):
+        raise MeasurementError("release controller must be a regular executable")
+    launcher = root / "native-cycle"
+    trusted = Path(__file__).resolve().with_name("native-cycle").read_bytes()
+    descriptor = os.open(launcher, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(descriptor, "rb") as file:
+        if (not stat.S_ISREG(os.fstat(file.fileno()).st_mode) or not os.access(launcher, os.X_OK)
+                or file.read(len(trusted) + 1) != trusted):
+            raise MeasurementError("release launcher must match the trusted native-cycle executable")
+    return launcher
+
+
+def parse_scope(output):
+    if len(output) > MAX_SCOPE_BYTES:
+        raise MeasurementError("cycle stdout exceeded 256 KiB")
+    values = {}
+    for line in output.splitlines(keepends=True):
+        if line == b"watchdog action=cycle result=lock-held\n":
+            raise MeasurementError("controller reported a busy cycle lock")
+        match = re.match(rb"^[ \t]*(MemoryCurrent|MemoryPeak)\b", line)
+        if not match:
+            continue
+        key = match[1]
+        if key in values:
+            raise MeasurementError(f"duplicate {key.decode()} in scope output")
+        field = re.fullmatch(key + rb"=(0|[1-9][0-9]{0,15})\n", line)
+        if not field or int(field[1]) > MAX_MEMORY_BYTES:
+            raise MeasurementError(f"{key.decode()} is unavailable or invalid")
+        values[key] = int(field[1])
+    if any(key not in values for key in SCOPE_FIELDS):
+        raise MeasurementError("scope output lacks MemoryCurrent or MemoryPeak")
+    current, peak = (values[key] for key in SCOPE_FIELDS)
+    if peak == 0 or current > peak:
+        raise MeasurementError("scope memory counters are inconsistent")
+    return {"memoryCurrentBytes": current, "memoryPeakBytes": peak}
+
+
+def cycle_environment():
+    # The manager's session addresses are needed for the existing user scope.
+    # The controller's configured notification topic and model keys stay absent.
+    env = {name: os.environ[name] for name in ("HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
+           if name in os.environ}
+    env.update(
+        PATH="/home/pi/.deno/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+        LC_ALL="C",
+        SAFEPI_MEMORY_HIGH="96M",
+        SAFEPI_MEMORY_MAX="160M",
+        SAFEPI_CPU_QUOTA="25%",
+        SAFEPI_TASKS_MAX="64",
+    )
+    return env
+
+
+def capture_cycle(launcher):
+    deadline = time.monotonic() + CYCLE_TIMEOUT
+    output = bytearray()
+    with selectors.DefaultSelector() as ready, subprocess.Popen(
+        [SAFEPI, launcher], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, env=cycle_environment(), start_new_session=True,
+    ) as process:
+        try:
+            ready.register(process.stdout, selectors.EVENT_READ)
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not ready.select(remaining):
+                    raise subprocess.TimeoutExpired(process.args, CYCLE_TIMEOUT)
+                chunk = os.read(process.stdout.fileno(), min(8192, MAX_SCOPE_BYTES + 1 - len(output)))
+                if not chunk:
+                    break
+                output.extend(chunk)
+                if len(output) > MAX_SCOPE_BYTES:
+                    raise MeasurementError("cycle stdout exceeded 256 KiB")
+            code = process.wait(timeout=max(0, deadline - time.monotonic()))
+        except BaseException:
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            raise
+    if code != 0:
+        raise MeasurementError(f"scoped cycle exited with status {code}")
+    return output
+
+
+def fixture_outputs(count):
+    value = sys.stdin.buffer.read(MAX_FIXTURE_BYTES + 1)
+    if len(value) > MAX_FIXTURE_BYTES:
+        raise MeasurementError("dry-run input exceeded 1 MiB")
+    try:
+        outputs = json.loads(value.decode("utf-8"))
+        if isinstance(outputs, list) and len(outputs) == count and all(isinstance(item, str) for item in outputs):
+            return [item.encode("utf-8") for item in outputs]
+    except (ValueError, RecursionError):
+        pass
+    raise MeasurementError("dry-run input must be a JSON array with one stdout string per cycle")
+
+
+def main(argv=None):
+    parser = UsageParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--dry-run", action="store_true", help="parse a JSON array of synthetic stdout strings on stdin")
+    parser.add_argument("release_root", metavar="RELEASE_ROOT")
+    parser.add_argument("cycle_count", metavar="CYCLE_COUNT", help="number of sequential cycles, 1–32")
+    args = parser.parse_args(argv)
+    if not re.fullmatch("[1-9][0-9]?", args.cycle_count) or int(args.cycle_count) > MAX_CYCLES:
+        parser.error("invalid cycle count")
+    count = int(args.cycle_count)
+    cycle = 0
+    try:
+        root = release_root(args.release_root)
+        if args.dry_run:
+            fixtures = fixture_outputs(count)
+        elif sys.platform != "linux" or not SAFEPI.is_file() or not os.access(SAFEPI, os.X_OK):
+            raise MeasurementError("the installed /usr/local/bin/safepi is required on Linux")
+        samples = []
+        for cycle in range(1, count + 1):
+            output = fixtures[cycle - 1] if args.dry_run else capture_cycle(release_launcher(root))
+            samples.append(parse_scope(output))
+    except (MeasurementError, subprocess.TimeoutExpired, OSError, RuntimeError) as error:
+        if isinstance(error, MeasurementError):
+            detail = str(error)
+        elif isinstance(error, subprocess.TimeoutExpired):
+            detail = "scoped cycle exceeded 300 seconds"
+        else:
+            detail = "could not open the release or collect scoped cycle output"
+        location = f" cycle {cycle}" if cycle else ""
+        print(f"cpp-measure-cycle{location}: {detail}", file=sys.stderr)
+        return 66
+
+    currents = [sample["memoryCurrentBytes"] for sample in samples]
+    peaks = [sample["memoryPeakBytes"] for sample in samples]
+    print(json.dumps({
+        "schema": 1,
+        "dryRun": args.dry_run,
+        "sourceSha": root.parent.name,
+        "cycleCount": count,
+        "samples": samples,
+        "medianMemoryCurrentBytes": median(currents),
+        "medianMemoryPeakBytes": median(peaks),
+        "peakMemoryBytes": max(peaks),
+    }, separators=(",", ":")))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

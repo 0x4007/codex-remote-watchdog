@@ -8,7 +8,7 @@ The C++ release base is `9f6da9fd81455e139ae7938964821a09e52dc434`. The Rust rel
 - [x] Configure the release preset with static libstdc++ on C++ links and the Phase 6 diagnostic mapping for Jammy's `bits/stl_tempbuf.h`. A project-source deprecation still fails the build.
 - [x] Configure and build the four native Linux Release targets from the checksum-locked Jammy sysroot.
 - [x] Run Rust-first bundle acceptance on actual compiler output, including the ABI and inventory checks. The operators agreed on all four ABI reports and the 12 payloads at `3294d1f`. Both rejected a same-size change to `run-helper`.
-- [ ] Exercise the one-shot scope sampler with synthetic accounting records.
+- [x] Exercise the one-shot scope sampler with synthetic accounting records. Six offline tests covered the launcher argv, scope values, bounded output, medians, peak and failure exits.
 - [ ] Verify both hosted job definitions, immutable archive checksums and action pins.
 - [ ] Run the full Linux Release CTest and record the measured source and results.
 - [ ] Obtain hosted workflow artifacts for the result commit on both platforms.
