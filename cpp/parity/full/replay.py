@@ -269,6 +269,13 @@ def verify(case, verdict, changed, rust, cpp):
 
 
 def main(args):
+    if args and args[0] in ("shadow", "shadow-accept"):
+        if len(args) != 2:
+            print("invalid / invalid-request")
+            return 3
+        sys.dont_write_bytecode = True
+        from shadow import run
+        return run(BUILD / "cmake/cpp-shadow", args[1], require_window=args[0] == "shadow-accept")
     if args == ["verify"]:
         for case in CASES:
             verify(case, *run_case(case))

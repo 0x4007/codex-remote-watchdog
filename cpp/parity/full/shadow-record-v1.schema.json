@@ -1,0 +1,378 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Watchdog shadow record v1",
+  "description": "One bounded, ordered capture from the Rust controller's clock, state and runtime ports. The producer must apply the export rules in PHASE6-SHADOW.md before writing the record.",
+  "$comment": "The replay adapter also checks serialized byte limits, duplicate keys, integer token types, clock sequencing, request digests and correspondence between ordered calls and attempted effects.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "rustRevision", "initial", "cycles"],
+  "properties": {
+    "format": {"const": "shadow-record"},
+    "version": {"type": "integer", "const": 1},
+    "rustRevision": {
+      "type": "string",
+      "minLength": 40,
+      "maxLength": 40,
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "initial": {"$ref": "#/$defs/sidecars"},
+    "cycles": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 24,
+      "items": {"$ref": "#/$defs/cycle"}
+    }
+  },
+  "$defs": {
+    "i64": {"type": "integer", "minimum": -9223372036854775808, "maximum": 9223372036854775807},
+    "u64": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+    "u32": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+    "exitCode": {"type": ["integer", "null"], "minimum": -2147483648, "maximum": 2147483647},
+    "host": {"enum": ["vps", "mac"]},
+    "executionTarget": {"enum": ["vps", "mac", "pi"]},
+    "profile": {"enum": ["primary", "pavlovcik"]},
+    "sha256": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"},
+    "nullableSha256": {"oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]},
+    "streamHex": {
+      "type": "string",
+      "description": "Exact bytes as lowercase hexadecimal. Two characters encode each byte, up to 256 KiB decoded.",
+      "maxLength": 524288,
+      "pattern": "^(?:[0-9a-f]{2})*(?![\\s\\S])"
+    },
+    "sidecars": {
+      "type": "object",
+      "description": "Complete production JSON images. Null represents an absent sidecar.",
+      "additionalProperties": false,
+      "required": ["state", "ledger", "validation"],
+      "properties": {
+        "state": {"type": ["object", "null"]},
+        "ledger": {"type": ["object", "null"]},
+        "validation": {"type": ["object", "null"]}
+      }
+    },
+    "cycle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["wallMs", "monotonicMs", "monotonicReads", "lock", "calls", "rust"],
+      "properties": {
+        "wallMs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "items": {"$ref": "#/$defs/i64"}
+        },
+        "monotonicMs": {"$ref": "#/$defs/u64"},
+        "monotonicReads": {"type": "array", "maxItems": 256, "items": {"$ref": "#/$defs/u64"}},
+        "lock": {"enum": ["acquired", "busy"]},
+        "calls": {"type": "array", "maxItems": 128, "items": {"$ref": "#/$defs/call"}},
+        "rust": {"$ref": "#/$defs/rustOutcome"}
+      }
+    },
+    "rustOutcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["summary", "sidecars", "attemptedEffects"],
+      "properties": {
+        "summary": {"$ref": "#/$defs/summary"},
+        "sidecars": {"$ref": "#/$defs/sidecars"},
+        "attemptedEffects": {"type": "array", "maxItems": 128, "items": {"$ref": "#/$defs/effectIdentity"}}
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "startedMs", "finishedMs", "hostsChecked", "overallStatus", "notificationsSent",
+        "notificationsSuppressed", "repairsAttempted", "repairsDeferred", "sharesApplied", "poolFailures", "events"
+      ],
+      "properties": {
+        "startedMs": {"$ref": "#/$defs/i64"},
+        "finishedMs": {"$ref": "#/$defs/i64"},
+        "hostsChecked": {"type": "array", "maxItems": 2, "uniqueItems": true, "items": {"$ref": "#/$defs/host"}},
+        "overallStatus": {"enum": ["ok", "degraded", "skipped", "idle"]},
+        "notificationsSent": {"$ref": "#/$defs/u32"},
+        "notificationsSuppressed": {"$ref": "#/$defs/u32"},
+        "repairsAttempted": {"$ref": "#/$defs/u32"},
+        "repairsDeferred": {"$ref": "#/$defs/u32"},
+        "sharesApplied": {"$ref": "#/$defs/u32"},
+        "poolFailures": {"$ref": "#/$defs/u32"},
+        "events": {"type": "array", "maxItems": 256, "items": {"$ref": "#/$defs/event"}}
+      }
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "host", "result", "detail", "fields"],
+      "properties": {
+        "action": {"type": "string"},
+        "host": {"type": ["string", "null"]},
+        "result": {"type": ["string", "null"]},
+        "detail": {"type": ["string", "null"]},
+        "fields": {"type": "object", "additionalProperties": {"type": "string"}}
+      }
+    },
+    "call": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["request", "result"],
+      "properties": {"request": true, "result": true},
+      "oneOf": [
+        {
+          "properties": {"request": {"$ref": "#/$defs/helperRequest"}},
+          "if": {"properties": {"request": {"properties": {"verb": {"$ref": "#/$defs/passiveHelperVerb"}}}}},
+          "then": {"properties": {"result": {"$ref": "#/$defs/passiveProcessResult"}}},
+          "else": {"properties": {"result": {"$ref": "#/$defs/effectProcessResult"}}}
+        },
+        {
+          "properties": {"request": {"$ref": "#/$defs/networkRequest"}},
+          "if": {"properties": {"request": {"properties": {"verb": {"const": "latest-stable-release"}}}}},
+          "then": {"properties": {"result": {"$ref": "#/$defs/passiveHttpResult"}}},
+          "else": {"properties": {"result": {"$ref": "#/$defs/effectHttpResult"}}}
+        },
+        {
+          "properties": {
+            "request": {"$ref": "#/$defs/fixedRequest"},
+            "result": {"$ref": "#/$defs/passiveProcessResult"}
+          }
+        }
+      ]
+    },
+    "passiveHelperVerb": {"enum": ["cycle", "inspect", "probe", "validate"]},
+    "effectHelperVerb": {
+      "enum": [
+        "adopt", "config-ensure", "export", "gateway-ensure", "gateway-pool-repair", "gateway-reload",
+        "gateway-restart", "import", "recover", "refresh-profile", "restart-daemon", "update"
+      ]
+    },
+    "helperProfileRule": {
+      "if": {"properties": {"verb": {"enum": ["validate", "export", "import", "refresh-profile"]}}},
+      "then": {"properties": {"profile": {"$ref": "#/$defs/profile"}}},
+      "else": {"properties": {"profile": {"type": "null"}}}
+    },
+    "helperRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "target", "verb", "profile", "args", "deadlineMs", "stdinSha256", "requestSha256"],
+      "properties": {
+        "kind": {"const": "helper"},
+        "target": {"$ref": "#/$defs/executionTarget"},
+        "verb": {"oneOf": [{"$ref": "#/$defs/passiveHelperVerb"}, {"$ref": "#/$defs/effectHelperVerb"}]},
+        "profile": true,
+        "args": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"type": "string", "maxLength": 64}},
+        "deadlineMs": {"type": "integer", "minimum": 0, "maximum": 9223372036854775807},
+        "stdinSha256": {"$ref": "#/$defs/nullableSha256"},
+        "requestSha256": {"$ref": "#/$defs/sha256"}
+      },
+      "allOf": [
+        {"$ref": "#/$defs/helperProfileRule"},
+        {
+          "oneOf": [
+            {"properties": {"verb": {"const": "cycle"}, "args": {"const": ["cycle"]}}},
+            {"properties": {"verb": {"const": "inspect"}, "args": {"const": ["inspect"]}}},
+            {"properties": {"verb": {"const": "probe"}, "args": {"const": ["probe"]}}},
+            {"properties": {"verb": {"const": "adopt"}, "args": {"const": ["adopt"]}}},
+            {"properties": {"verb": {"const": "config-ensure"}, "args": {"const": ["config-ensure"]}}},
+            {"properties": {"verb": {"const": "gateway-ensure"}, "args": {"const": ["gateway-ensure"]}}},
+            {"properties": {"verb": {"const": "gateway-pool-repair"}, "args": {"const": ["gateway-pool-repair"]}}},
+            {"properties": {"verb": {"const": "gateway-reload"}, "args": {"const": ["gateway-reload"]}}},
+            {"properties": {"verb": {"const": "gateway-restart"}, "args": {"const": ["gateway-restart"]}}},
+            {"properties": {"verb": {"const": "recover"}, "args": {"const": ["recover"]}}},
+            {"properties": {"verb": {"const": "restart-daemon"}, "args": {"const": ["restart-daemon"]}}},
+            {"properties": {"verb": {"const": "update"}, "args": {"const": ["update"]}}},
+            {
+              "properties": {
+                "verb": {"const": "validate"},
+                "args": {"minItems": 2, "prefixItems": [{"const": "validate"}, {"$ref": "#/$defs/profile"}], "items": false}
+              }
+            },
+            {
+              "properties": {
+                "verb": {"const": "export"},
+                "args": {"minItems": 2, "prefixItems": [{"const": "export"}, {"$ref": "#/$defs/profile"}], "items": false}
+              }
+            },
+            {
+              "properties": {
+                "verb": {"const": "refresh-profile"},
+                "args": {
+                  "minItems": 2,
+                  "prefixItems": [{"const": "refresh-profile"}, {"$ref": "#/$defs/profile"}],
+                  "items": false
+                }
+              }
+            },
+            {
+              "properties": {
+                "verb": {"const": "import"},
+                "args": {
+                  "minItems": 4,
+                  "prefixItems": [
+                    {"const": "import"},
+                    {"$ref": "#/$defs/profile"},
+                    {"oneOf": [{"const": "-"}, {"$ref": "#/$defs/sha256"}]},
+                    {"minLength": 16, "maxLength": 16, "pattern": "^[0-9a-f]{16}$"}
+                  ],
+                  "items": false
+                }
+              }
+            }
+          ]
+        },
+        {
+          "if": {"properties": {"profile": {"const": "primary"}}},
+          "then": {"properties": {"args": {"prefixItems": [true, {"const": "primary"}]}}}
+        },
+        {
+          "if": {"properties": {"profile": {"const": "pavlovcik"}}},
+          "then": {"properties": {"args": {"prefixItems": [true, {"const": "pavlovcik"}]}}}
+        }
+      ]
+    },
+    "networkRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "target", "verb", "profile", "requestSha256"],
+      "properties": {
+        "kind": {"const": "network"},
+        "target": true,
+        "verb": {"enum": ["latest-stable-release", "notify", "system-one"]},
+        "profile": {"type": "null"},
+        "requestSha256": {"$ref": "#/$defs/sha256"}
+      },
+      "if": {"properties": {"verb": {"const": "system-one"}}},
+      "then": {"properties": {"target": {"$ref": "#/$defs/host"}}},
+      "else": {"properties": {"target": {"type": "null"}}}
+    },
+    "fixedRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "target", "verb", "profile", "requestSha256"],
+      "properties": {
+        "kind": {"const": "fixed"},
+        "target": {"const": "pi"},
+        "verb": {"const": "cli-version"},
+        "profile": {"type": "null"},
+        "requestSha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "effectIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "verb", "profile", "requestSha256"],
+      "properties": {"target": true, "verb": true, "profile": true, "requestSha256": {"$ref": "#/$defs/sha256"}},
+      "oneOf": [
+        {
+          "properties": {
+            "target": {"$ref": "#/$defs/executionTarget"},
+            "verb": {"$ref": "#/$defs/effectHelperVerb"}
+          },
+          "$ref": "#/$defs/helperProfileRule"
+        },
+        {
+          "properties": {
+            "target": {"type": "null"},
+            "verb": {"const": "notify"},
+            "profile": {"type": "null"}
+          }
+        },
+        {
+          "properties": {
+            "target": {"$ref": "#/$defs/host"},
+            "verb": {"const": "system-one"},
+            "profile": {"type": "null"}
+          }
+        }
+      ]
+    },
+    "process": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "timedOut", "stdoutHex", "stderrHex", "stdoutTruncated", "stderrTruncated", "durationMs"],
+      "properties": {
+        "code": {"$ref": "#/$defs/exitCode"},
+        "timedOut": {"type": "boolean"},
+        "stdoutHex": {"$ref": "#/$defs/streamHex"},
+        "stderrHex": {"$ref": "#/$defs/streamHex"},
+        "stdoutTruncated": {"type": "boolean"},
+        "stderrTruncated": {"type": "boolean"},
+        "durationMs": {"$ref": "#/$defs/u64"}
+      }
+    },
+    "http": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "bodyHex", "headers", "truncated"],
+      "properties": {
+        "status": {"type": "integer", "minimum": 0, "maximum": 65535},
+        "bodyHex": {"$ref": "#/$defs/streamHex"},
+        "headers": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "location": {"type": "string", "maxLength": 8192},
+            "content-type": {"type": "string", "maxLength": 8192}
+          }
+        },
+        "truncated": {"type": "boolean"}
+      }
+    },
+    "runtimeError": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["error"],
+      "properties": {
+        "error": {
+          "enum": ["unresolved", "deadline", "denied", "missing-api-key", "invalid-request", "transport", "protocol", "truncated", "io"]
+        }
+      }
+    },
+    "passiveProcessResult": {
+      "oneOf": [
+        {"$ref": "#/$defs/runtimeError"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["process"],
+          "properties": {"process": {"$ref": "#/$defs/process"}}
+        }
+      ]
+    },
+    "passiveHttpResult": {
+      "oneOf": [
+        {"$ref": "#/$defs/runtimeError"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["http"],
+          "properties": {"http": {"$ref": "#/$defs/http"}}
+        }
+      ]
+    },
+    "effectProcessResult": {
+      "oneOf": [
+        {"$ref": "#/$defs/runtimeError"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["effectOutcomeSha256", "code", "timedOut"],
+          "properties": {
+            "effectOutcomeSha256": {"$ref": "#/$defs/sha256"},
+            "code": {"$ref": "#/$defs/exitCode"},
+            "timedOut": {"type": "boolean"}
+          }
+        }
+      ]
+    },
+    "effectHttpResult": {
+      "oneOf": [
+        {"$ref": "#/$defs/runtimeError"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["effectOutcomeSha256"],
+          "properties": {"effectOutcomeSha256": {"$ref": "#/$defs/sha256"}}
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,1859 @@
+{
+  "cycles": [
+    {
+      "calls": [
+        {
+          "request": {
+            "kind": "network",
+            "profile": null,
+            "requestSha256": "e76740a5c20dea81ff642184be71dcabdbcbfff9ba46ac50ce3a0c2a58186268",
+            "target": null,
+            "verb": "latest-stable-release"
+          },
+          "result": {
+            "http": {
+              "bodyHex": "7b227461675f6e616d65223a22727573742d76302e3136332e30222c2270726572656c65617365223a66616c73657d",
+              "headers": {
+                "content-type": "application/json",
+                "location": "/releases/tag/rust-v0.163.0"
+              },
+              "status": 302,
+              "truncated": false
+            }
+          }
+        },
+        {
+          "request": {
+            "args": [
+              "cycle"
+            ],
+            "deadlineMs": 45000,
+            "kind": "helper",
+            "profile": null,
+            "requestSha256": "f6b7f53961168e43aa6699dc2c2c18665b3ac34c80c5e1a91caa165b69c52702",
+            "stdinSha256": null,
+            "target": "vps",
+            "verb": "cycle"
+          },
+          "result": {
+            "process": {
+              "code": 0,
+              "durationMs": 1,
+              "stderrHex": "",
+              "stderrTruncated": false,
+              "stdoutHex": "7b2261636365737353686172696e67223a226163636573732d6f6e6c792d7631222c2263726564656e7469616c506f6c696379223a22686f73742d6c6f63616c222c2267617465776179223a7b226170706c696361626c65223a747275652c226865616c7468223a3230302c226c697374656e6572223a226f6b222c22726561636861626c65223a747275652c227265636f76657279456c696769626c65223a66616c73652c22737461747573223a226f6b222c22756e69745374617465223a22616374697665227d2c226761746577617941757468223a7b2264657461696c223a6e756c6c2c226472696674536c6f7473223a5b5d2c226661696c6564536c6f7473223a5b5d2c227374617465223a226f6b227d2c226f6b223a747275652c226f70223a226379636c65222c22706f6f6c223a7b226163636f756e74436f756e74223a312c2264656164536c6f7473223a5b5d2c22656d707479223a66616c73652c22736c6f7473223a5b7b2265787069726564223a66616c73652c22736c6f74223a317d5d2c22736f75726365223a226b76222c227374617465223a226f6b227d2c2270726f66696c6573223a5b7b22616363657373457870697265734d73223a313739393939393939393939392c226163636f756e74496448617368223a2231303130313031303130313031303130222c22617574684d6f6465223a2263686174677074222c22657869737473223a747275652c2268617352656672657368546f6b656e223a747275652c226c617374526566726573684d73223a313739393734303830303030302c226c656166536861323536223a2234316538613864626331386239356236646264383934623133613964373830643661383936643261643266616330396666646266636161356264663831343534222c2270726f66696c65223a227072696d617279222c22736861323536223a2230316664373735366436306161343933643738363238373037363636343937383135326336633333393064623633393334316530623162613664383764313266222c2275736572496448617368223a2232303230323032303230323032303230227d5d2c2270726f746f636f6c56657273696f6e223a312c227265706f7274223a7b226163636f756e74223a6e756c6c2c2261707053657276657256657273696f6e223a22302e3136332e30222c22636174616c6f67223a7b22636f6e666967757265644d6f64656c223a2266697874757265222c22636f6e666967757265644d6f64656c50726573656e74223a747275652c226d6f64656c436f756e74223a312c22737461747573223a226f6b227d2c22636f64657850617468223a222f666978747572652f636f646578222c22636f64657856657273696f6e223a22302e3136332e30222c226461656d6f6e43726564656e7469616c223a7b2263726564656e7469616c4d74696d654d73223a313030302c226461656d6f6e537461727465644d73223a323030302c227374616c65223a66616c73657d2c2264657461696c223a6e756c6c2c22696e697469616c697a654d73223a312c226d616e61676564436f64657856657273696f6e223a22302e3136332e30222c22726174654c696d697473223a6e756c6c2c2272656d6f7465436f6e74726f6c223a7b22656e7669726f6e6d656e744964223a2266697874757265222c22737461747573223a22636f6e6e6563746564227d2c22736f636b657450726573656e74223a747275652c22737461747573223a226f6b222c2274687265616473223a7b22616374697665223a302c22746f74616c223a317d7d2c2276616c69646174696f6e73223a5b5d2c227665726273223a5b226379636c65222c22696e7370656374222c2270726f6265222c2276616c6964617465222c2276616c69646174652d616c6c222c22726566726573682d70726f66696c65222c227265636f766572222c22726573746172742d6461656d6f6e222c226c6f6773222c22757064617465222c22636f6e6669672d656e73757265222c22676174657761792d72656c6f6164222c22676174657761792d706f6f6c222c22676174657761792d706f6f6c2d726570616972222c22676174657761792d656e73757265222c22676174657761792d72657374617274222c2261646f7074222c226578706f7274222c22696d706f7274225d7d",
+              "stdoutTruncated": false,
+              "timedOut": false
+            }
+          }
+        },
+        {
+          "request": {
+            "args": [
+              "cycle"
+            ],
+            "deadlineMs": 45000,
+            "kind": "helper",
+            "profile": null,
+            "requestSha256": "e4ac3b99d470f3d78d736105e510623bc69e83528a264df4b2fbd243ffac7a28",
+            "stdinSha256": null,
+            "target": "mac",
+            "verb": "cycle"
+          },
+          "result": {
+            "process": {
+              "code": 0,
+              "durationMs": 1,
+              "stderrHex": "",
+              "stderrTruncated": false,
+              "stdoutHex": "7b2261636365737353686172696e67223a226163636573732d6f6e6c792d7631222c2263726564656e7469616c506f6c696379223a22686f73742d6c6f63616c222c2267617465776179223a7b226170706c696361626c65223a66616c73652c226c697374656e6572223a22756e6b6e6f776e222c227265636f76657279456c696769626c65223a66616c73652c22737461747573223a226e6f745f6170706c696361626c65227d2c226761746577617941757468223a7b2264657461696c223a6e756c6c2c226472696674536c6f7473223a5b5d2c226661696c6564536c6f7473223a5b5d2c227374617465223a226f6b227d2c226f6b223a747275652c226f70223a226379636c65222c22706f6f6c223a7b226163636f756e74436f756e74223a312c2264656164536c6f7473223a5b5d2c22656d707479223a66616c73652c22736c6f7473223a5b7b2265787069726564223a66616c73652c22736c6f74223a317d5d2c22736f75726365223a226b76222c227374617465223a226f6b227d2c2270726f66696c6573223a5b5d2c2270726f746f636f6c56657273696f6e223a312c227265706f7274223a7b226163636f756e74223a6e756c6c2c2261707053657276657256657273696f6e223a22302e3136332e30222c22636174616c6f67223a7b22636f6e666967757265644d6f64656c223a2266697874757265222c22636f6e666967757265644d6f64656c50726573656e74223a747275652c226d6f64656c436f756e74223a312c22737461747573223a226f6b227d2c22636f64657850617468223a222f666978747572652f636f646578222c22636f64657856657273696f6e223a22302e3136332e30222c226461656d6f6e43726564656e7469616c223a7b2263726564656e7469616c4d74696d654d73223a313030302c226461656d6f6e537461727465644d73223a323030302c227374616c65223a66616c73657d2c2264657461696c223a6e756c6c2c22696e697469616c697a654d73223a312c226d616e61676564436f64657856657273696f6e223a22302e3136332e30222c22726174654c696d697473223a6e756c6c2c2272656d6f7465436f6e74726f6c223a7b22656e7669726f6e6d656e744964223a2266697874757265222c22737461747573223a22636f6e6e6563746564227d2c22736f636b657450726573656e74223a747275652c22737461747573223a226f6b222c2274687265616473223a7b22616374697665223a302c22746f74616c223a317d7d2c2276616c69646174696f6e73223a5b5d2c227665726273223a5b226379636c65222c22696e7370656374222c2270726f6265222c2276616c6964617465222c2276616c69646174652d616c6c222c22726566726573682d70726f66696c65222c227265636f766572222c22726573746172742d6461656d6f6e222c226c6f6773222c22757064617465222c22636f6e6669672d656e73757265222c22676174657761792d72656c6f6164222c22676174657761792d706f6f6c222c22676174657761792d706f6f6c2d726570616972222c22676174657761792d656e73757265222c22676174657761792d72657374617274222c2261646f7074222c226578706f7274222c22696d706f7274225d7d",
+              "stdoutTruncated": false,
+              "timedOut": false
+            }
+          }
+        },
+        {
+          "request": {
+            "kind": "fixed",
+            "profile": null,
+            "requestSha256": "542a823b980deb9f4af1ac518792bd49d65a73da8e905210fcf3520cac5d34fc",
+            "target": "pi",
+            "verb": "cli-version"
+          },
+          "result": {
+            "process": {
+              "code": 0,
+              "durationMs": 1,
+              "stderrHex": "",
+              "stderrTruncated": false,
+              "stdoutHex": "636f6465782d636c6920302e3136332e300a",
+              "stdoutTruncated": false,
+              "timedOut": false
+            }
+          }
+        },
+        {
+          "request": {
+            "args": [
+              "inspect"
+            ],
+            "deadlineMs": 45000,
+            "kind": "helper",
+            "profile": null,
+            "requestSha256": "63501d892074011977ec4ba4dc4f21cf9d3a8a387ec7e83f35c774dcab25321c",
+            "stdinSha256": null,
+            "target": "pi",
+            "verb": "inspect"
+          },
+          "result": {
+            "process": {
+              "code": 0,
+              "durationMs": 1,
+              "stderrHex": "",
+              "stderrTruncated": false,
+              "stdoutHex": "7b226f6b223a747275652c226f70223a22696e7370656374222c2270726f66696c6573223a5b5d7d",
+              "stdoutTruncated": false,
+              "timedOut": false
+            }
+          }
+        },
+        {
+          "request": {
+            "args": [
+              "validate",
+              "primary"
+            ],
+            "deadlineMs": 15000,
+            "kind": "helper",
+            "profile": "primary",
+            "requestSha256": "8f7c813fb44a7e2b92f3c2e33d6cae73495eb263e3bd9fc20af00c1c15b143c5",
+            "stdinSha256": null,
+            "target": "vps",
+            "verb": "validate"
+          },
+          "result": {
+            "process": {
+              "code": 0,
+              "durationMs": 1,
+              "stderrHex": "",
+              "stderrTruncated": false,
+              "stdoutHex": "7b226f6b223a747275652c226f70223a2276616c6964617465222c22726573756c74223a7b22636c617373223a22696e76616c6964222c2264657461696c223a6e756c6c2c2268747470537461747573223a3430312c2270726f66696c65223a227072696d617279222c2276616c696461746564536861323536223a2230316664373735366436306161343933643738363238373037363636343937383135326336633333393064623633393334316530623162613664383764313266227d7d",
+              "stdoutTruncated": false,
+              "timedOut": false
+            }
+          }
+        }
+      ],
+      "lock": "acquired",
+      "monotonicMs": 10000,
+      "monotonicReads": [],
+      "rust": {
+        "attemptedEffects": [],
+        "sidecars": {
+          "ledger": {
+            "deliveredAt": {
+              "credential:vps:1010101010101010": 1799999940000
+            },
+            "version": 1
+          },
+          "state": {
+            "accessOwners": {},
+            "credentialAlerts": {
+              "vps:1010101010101010": 1799999940000
+            },
+            "hosts": {
+              "mac": {
+                "consecutiveFailures": 0,
+                "gateway": "not_applicable",
+                "gatewayAttemptMs": null,
+                "gatewayFingerprint": null,
+                "gatewayOutcome": null,
+                "installedVersion": "0.163.0",
+                "lastCheckMs": 1800000000005,
+                "lastDaemonRestartMs": null,
+                "lastRecoveryMs": null,
+                "lastStatus": "ok",
+                "lastUpdateMs": null,
+                "nextDueMs": 1800000300000,
+                "relay": "connected",
+                "updateFailures": 0
+              },
+              "vps": {
+                "consecutiveFailures": 0,
+                "gateway": "ok",
+                "gatewayAttemptMs": null,
+                "gatewayFingerprint": null,
+                "gatewayOutcome": null,
+                "gatewayUnitState": "active",
+                "installedVersion": "0.163.0",
+                "lastCheckMs": 1800000000002,
+                "lastDaemonRestartMs": null,
+                "lastRecoveryMs": null,
+                "lastStatus": "ok",
+                "lastUpdateMs": null,
+                "nextDueMs": 1800000300000,
+                "relay": "connected",
+                "updateFailures": 0
+              }
+            },
+            "pins": {
+              "primary": "1010101010101010"
+            },
+            "refreshAttempts": {
+              "mac:primary": 1799999970000,
+              "vps:primary": 1799999940000
+            },
+            "release": {
+              "checkedMs": 1800000000001,
+              "latest": "0.163.0"
+            },
+            "repairAgent": null,
+            "repairAttempts": {},
+            "updatedMs": 1800000000015,
+            "version": 1
+          },
+          "validation": {
+            "01fd7756d60aa493d786287076664978152c6c3390db639341e0b1ba6d87d12f": {
+              "checkedMs": 1800000000009,
+              "class": "invalid",
+              "detail": null,
+              "httpStatus": 401,
+              "sha256": "01fd7756d60aa493d786287076664978152c6c3390db639341e0b1ba6d87d12f"
+            }
+          }
+        },
+        "summary": {
+          "events": [
+            {
+              "action": "release",
+              "detail": null,
+              "fields": {
+                "latest": "0.163.0"
+              },
+              "host": null,
+              "result": "checked"
+            },
+            {
+              "action": "host",
+              "detail": null,
+              "fields": {
+                "activeThreads": "0",
+                "appServerVersion": "0.163.0",
+                "cadenceSeconds": "300",
+                "catalog": "ok",
+                "codexVersion": "0.163.0",
+                "credentialStale": "false",
+                "gateway": "ok",
+                "gatewayListener": "ok",
+                "managedCodexVersion": "0.163.0",
+                "pool": "ok",
+                "poolDeadSlots": "none",
+                "relay": "connected"
+              },
+              "host": "vps",
+              "result": "ok"
+            },
+            {
+              "action": "host",
+              "detail": null,
+              "fields": {
+                "activeThreads": "0",
+                "appServerVersion": "0.163.0",
+                "cadenceSeconds": "300",
+                "catalog": "ok",
+                "codexVersion": "0.163.0",
+                "credentialStale": "false",
+                "gateway": "not_applicable",
+                "gatewayListener": "unknown",
+                "managedCodexVersion": "0.163.0",
+                "pool": "ok",
+                "poolDeadSlots": "none",
+                "relay": "connected"
+              },
+              "host": "mac",
+              "result": "ok"
+            },
+            {
+              "action": "release",
+              "detail": null,
+              "fields": {
+                "latest": "0.163.0",
+                "mac": "0.163.0",
+                "pi": "0.163.0",
+                "vps": "0.163.0"
+              },
+              "host": null,
+              "result": "fleet"
+            },
+            {
+              "action": "validate",
+              "detail": null,
+              "fields": {
+                "cache": "ok",
+                "class": "invalid",
+                "profile": "primary",
+                "store": "01fd7756",
+                "via": "vps"
+              },
+              "host": null,
+              "result": "asked"
+            },
+            {
+              "action": "needs_login",
+              "detail": null,
+              "fields": {
+                "profile": "primary",
+                "reason": "host-local access credential is invalid or expired; authorize this host separately",
+                "validation": "invalid"
+              },
+              "host": "vps",
+              "result": null
+            },
+            {
+              "action": "credential-alert",
+              "detail": null,
+              "fields": {
+                "profiles": "vps/primary"
+              },
+              "host": null,
+              "result": "cooldown"
+            },
+            {
+              "action": "gateway-auth",
+              "detail": "",
+              "fields": {
+                "driftSlots": "",
+                "slots": "",
+                "source": "kv"
+              },
+              "host": "vps",
+              "result": "ok"
+            },
+            {
+              "action": "gateway-auth",
+              "detail": "",
+              "fields": {
+                "driftSlots": "",
+                "slots": "",
+                "source": "kv"
+              },
+              "host": "mac",
+              "result": "ok"
+            },
+            {
+              "action": "gateway-ensure",
+              "detail": null,
+              "fields": {
+                "action": "none",
+                "activeState": "active"
+              },
+              "host": "vps",
+              "result": "running"
+            }
+          ],
+          "finishedMs": 1800000000016,
+          "hostsChecked": [
+            "vps",
+            "mac"
+          ],
+          "notificationsSent": 0,
+          "notificationsSuppressed": 0,
+          "overallStatus": "ok",
+          "poolFailures": 0,
+          "repairsAttempted": 0,
+          "repairsDeferred": 0,
+          "sharesApplied": 0,
+          "startedMs": 1800000000000
+        }
+      },
+      "wallMs": [
+        1800000000000,
+        1800000000001,
+        1800000000002,
+        1800000000003,
+        1800000000004,
+        1800000000005,
+        1800000000006,
+        1800000000007,
+        1800000000008,
+        1800000000009,
+        1800000000010,
+        1800000000011,
+        1800000000012,
+        1800000000013,
+        1800000000014,
+        1800000000015,
+        1800000000016
+      ]
+    },
+    {
+      "calls": [
+        {
+          "request": {
+            "args": [
+              "cycle"
+            ],
+            "deadlineMs": 45000,
+            "kind": "helper",
+            "profile": null,
+            "requestSha256": "f6b7f53961168e43aa6699dc2c2c18665b3ac34c80c5e1a91caa165b69c52702",
+            "stdinSha256": null,
+            "target": "vps",
+            "verb": "cycle"
+          },
+          "result": {
+            "process": {
+              "code": 0,
+              "durationMs": 1,
+              "stderrHex": "",
+              "stderrTruncated": false,
+              "stdoutHex": "7b2261636365737353686172696e67223a226163636573732d6f6e6c792d7631222c2263726564656e7469616c506f6c696379223a22686f73742d6c6f63616c222c2267617465776179223a7b226170706c696361626c65223a747275652c226865616c7468223a3230302c226c697374656e6572223a226f6b222c22726561636861626c65223a747275652c227265636f76657279456c696769626c65223a66616c73652c22737461747573223a226f6b222c22756e69745374617465223a22616374697665227d2c226761746577617941757468223a7b2264657461696c223a6e756c6c2c226472696674536c6f7473223a5b5d2c226661696c6564536c6f7473223a5b5d2c227374617465223a226f6b227d2c226f6b223a747275652c226f70223a226379636c65222c22706f6f6c223a7b226163636f756e74436f756e74223a312c2264656164536c6f7473223a5b5d2c22656d707479223a66616c73652c22736c6f7473223a5b7b2265787069726564223a66616c73652c22736c6f74223a317d5d2c22736f75726365223a226b76222c227374617465223a226f6b227d2c2270726f66696c6573223a5b5d2c2270726f746f636f6c56657273696f6e223a312c227265706f7274223a7b226163636f756e74223a6e756c6c2c2261707053657276657256657273696f6e223a22302e3136332e30222c22636174616c6f67223a7b22636f6e666967757265644d6f64656c223a2266697874757265222c22636f6e666967757265644d6f64656c50726573656e74223a747275652c226d6f64656c436f756e74223a312c22737461747573223a226f6b227d2c22636f64657850617468223a222f666978747572652f636f646578222c22636f64657856657273696f6e223a22302e3136332e30222c226461656d6f6e43726564656e7469616c223a7b2263726564656e7469616c4d74696d654d73223a313030302c226461656d6f6e537461727465644d73223a323030302c227374616c65223a66616c73657d2c2264657461696c223a6e756c6c2c22696e697469616c697a654d73223a312c226d616e61676564436f64657856657273696f6e223a22302e3136332e30222c22726174654c696d697473223a6e756c6c2c2272656d6f7465436f6e74726f6c223a7b22656e7669726f6e6d656e744964223a2266697874757265222c22737461747573223a22636f6e6e6563746564227d2c22736f636b657450726573656e74223a747275652c22737461747573223a226f6b222c2274687265616473223a7b22616374697665223a302c22746f74616c223a317d7d2c2276616c69646174696f6e73223a5b5d2c227665726273223a5b226379636c65222c22696e7370656374222c2270726f6265222c2276616c6964617465222c2276616c69646174652d616c6c222c22726566726573682d70726f66696c65222c227265636f766572222c22726573746172742d6461656d6f6e222c226c6f6773222c22757064617465222c22636f6e6669672d656e73757265222c22676174657761792d72656c6f6164222c22676174657761792d706f6f6c222c22676174657761792d706f6f6c2d726570616972222c22676174657761792d656e73757265222c22676174657761792d72657374617274222c2261646f7074222c226578706f7274222c22696d706f7274225d7d",
+              "stdoutTruncated": false,
+              "timedOut": false
+            }
+          }
+        },
+        {
+          "request": {
+            "args": [
+              "cycle"
+            ],
+            "deadlineMs": 45000,
+            "kind": "helper",
+            "profile": null,
+            "requestSha256": "e4ac3b99d470f3d78d736105e510623bc69e83528a264df4b2fbd243ffac7a28",
+            "stdinSha256": null,
+            "target": "mac",
+            "verb": "cycle"
+          },
+          "result": {
+            "process": {
+              "code": 0,
+              "durationMs": 1,
+              "stderrHex": "",
+              "stderrTruncated": false,
+              "stdoutHex": "7b2261636365737353686172696e67223a226163636573732d6f6e6c792d7631222c2263726564656e7469616c506f6c696379223a22686f73742d6c6f63616c222c2267617465776179223a7b226170706c696361626c65223a66616c73652c226c697374656e6572223a22756e6b6e6f776e222c227265636f76657279456c696769626c65223a66616c73652c22737461747573223a226e6f745f6170706c696361626c65227d2c226761746577617941757468223a7b2264657461696c223a6e756c6c2c226472696674536c6f7473223a5b5d2c226661696c6564536c6f7473223a5b5d2c227374617465223a226f6b227d2c226f6b223a747275652c226f70223a226379636c65222c22706f6f6c223a7b226163636f756e74436f756e74223a312c2264656164536c6f7473223a5b5d2c22656d707479223a66616c73652c22736c6f7473223a5b7b2265787069726564223a66616c73652c22736c6f74223a317d5d2c22736f75726365223a226b76222c227374617465223a226f6b227d2c2270726f66696c6573223a5b7b22616363657373457870697265734d73223a313830303038363430303030302c226163636f756e74496448617368223a2231303130313031303130313031303130222c22617574684d6f6465223a2263686174677074222c22657869737473223a747275652c2268617352656672657368546f6b656e223a747275652c226c617374526566726573684d73223a313739393939393934303030302c226c656166536861323536223a2237626333653733663432303364383164613135353631383739623563376162646362373533343065626661343634373330306634303036396163343862353565222c2270726f66696c65223a227072696d617279222c22736861323536223a2235316332653931386230343664386535336464303439613863616534343930633339613866363033656563313336313038373430373966653437646262643932222c2275736572496448617368223a2232303230323032303230323032303230227d5d2c2270726f746f636f6c56657273696f6e223a312c227265706f7274223a7b226163636f756e74223a6e756c6c2c2261707053657276657256657273696f6e223a22302e3136332e30222c22636174616c6f67223a7b22636f6e666967757265644d6f64656c223a2266697874757265222c22636f6e666967757265644d6f64656c50726573656e74223a747275652c226d6f64656c436f756e74223a312c22737461747573223a226f6b227d2c22636f64657850617468223a222f666978747572652f636f646578222c22636f64657856657273696f6e223a22302e3136332e30222c226461656d6f6e43726564656e7469616c223a7b2263726564656e7469616c4d74696d654d73223a313030302c226461656d6f6e537461727465644d73223a323030302c227374616c65223a66616c73657d2c2264657461696c223a6e756c6c2c22696e697469616c697a654d73223a312c226d616e61676564436f64657856657273696f6e223a22302e3136332e30222c22726174654c696d697473223a6e756c6c2c2272656d6f7465436f6e74726f6c223a7b22656e7669726f6e6d656e744964223a2266697874757265222c22737461747573223a22636f6e6e6563746564227d2c22736f636b657450726573656e74223a747275652c22737461747573223a226f6b222c2274687265616473223a7b22616374697665223a302c22746f74616c223a317d7d2c2276616c69646174696f6e73223a5b5d2c227665726273223a5b226379636c65222c22696e7370656374222c2270726f6265222c2276616c6964617465222c2276616c69646174652d616c6c222c22726566726573682d70726f66696c65222c227265636f766572222c22726573746172742d6461656d6f6e222c226c6f6773222c22757064617465222c22636f6e6669672d656e73757265222c22676174657761792d72656c6f6164222c22676174657761792d706f6f6c222c22676174657761792d706f6f6c2d726570616972222c22676174657761792d656e73757265222c22676174657761792d72657374617274222c2261646f7074222c226578706f7274222c22696d706f7274225d7d",
+              "stdoutTruncated": false,
+              "timedOut": false
+            }
+          }
+        },
+        {
+          "request": {
+            "kind": "fixed",
+            "profile": null,
+            "requestSha256": "542a823b980deb9f4af1ac518792bd49d65a73da8e905210fcf3520cac5d34fc",
+            "target": "pi",
+            "verb": "cli-version"
+          },
+          "result": {
+            "process": {
+              "code": 0,
+              "durationMs": 1,
+              "stderrHex": "",
+              "stderrTruncated": false,
+              "stdoutHex": "636f6465782d636c6920302e3136332e300a",
+              "stdoutTruncated": false,
+              "timedOut": false
+            }
+          }
+        },
+        {
+          "request": {
+            "args": [
+              "inspect"
+            ],
+            "deadlineMs": 45000,
+            "kind": "helper",
+            "profile": null,
+            "requestSha256": "63501d892074011977ec4ba4dc4f21cf9d3a8a387ec7e83f35c774dcab25321c",
+            "stdinSha256": null,
+            "target": "pi",
+            "verb": "inspect"
+          },
+          "result": {
+            "process": {
+              "code": 0,
+              "durationMs": 1,
+              "stderrHex": "",
+              "stderrTruncated": false,
+              "stdoutHex": "7b226f6b223a747275652c226f70223a22696e7370656374222c2270726f66696c6573223a5b5d7d",
+              "stdoutTruncated": false,
+              "timedOut": false
+            }
+          }
+        },
+        {
+          "request": {
+            "args": [
+              "validate",
+              "primary"
+            ],
+            "deadlineMs": 15000,
+            "kind": "helper",
+            "profile": "primary",
+            "requestSha256": "91fefe6f1d3d123128e766d908fe64110c8138134b88ec153818d35910c9c398",
+            "stdinSha256": null,
+            "target": "mac",
+            "verb": "validate"
+          },
+          "result": {
+            "process": {
+              "code": 0,
+              "durationMs": 1,
+              "stderrHex": "",
+              "stderrTruncated": false,
+              "stdoutHex": "7b226f6b223a747275652c226f70223a2276616c6964617465222c22726573756c74223a7b22636c617373223a2276616c6964222c2264657461696c223a6e756c6c2c2268747470537461747573223a3230302c2270726f66696c65223a227072696d617279222c2276616c696461746564536861323536223a2235316332653931386230343664386535336464303439613863616534343930633339613866363033656563313336313038373430373966653437646262643932227d7d",
+              "stdoutTruncated": false,
+              "timedOut": false
+            }
+          }
+        }
+      ],
+      "lock": "acquired",
+      "monotonicMs": 310000,
+      "monotonicReads": [],
+      "rust": {
+        "attemptedEffects": [],
+        "sidecars": {
+          "ledger": {
+            "deliveredAt": {
+              "credential:vps:1010101010101010": 1799999940000
+            },
+            "version": 1
+          },
+          "state": {
+            "accessOwners": {},
+            "credentialAlerts": {
+              "vps:1010101010101010": 1799999940000
+            },
+            "hosts": {
+              "mac": {
+                "consecutiveFailures": 0,
+                "gateway": "not_applicable",
+                "gatewayAttemptMs": null,
+                "gatewayFingerprint": null,
+                "gatewayOutcome": null,
+                "installedVersion": "0.163.0",
+                "lastCheckMs": 1800000300005,
+                "lastDaemonRestartMs": null,
+                "lastRecoveryMs": null,
+                "lastStatus": "ok",
+                "lastUpdateMs": null,
+                "nextDueMs": 1800000600000,
+                "relay": "connected",
+                "updateFailures": 0
+              },
+              "vps": {
+                "consecutiveFailures": 0,
+                "gateway": "ok",
+                "gatewayAttemptMs": null,
+                "gatewayFingerprint": null,
+                "gatewayOutcome": null,
+                "gatewayUnitState": "active",
+                "installedVersion": "0.163.0",
+                "lastCheckMs": 1800000300002,
+                "lastDaemonRestartMs": null,
+                "lastRecoveryMs": null,
+                "lastStatus": "ok",
+                "lastUpdateMs": null,
+                "nextDueMs": 1800000600000,
+                "relay": "connected",
+                "updateFailures": 0
+              }
+            },
+            "pins": {
+              "primary": "1010101010101010"
+            },
+            "refreshAttempts": {
+              "mac:primary": 1799999970000,
+              "vps:primary": 1799999940000
+            },
+            "release": {
+              "checkedMs": 1800000000001,
+              "latest": "0.163.0"
+            },
+            "repairAgent": null,
+            "repairAttempts": {},
+            "updatedMs": 1800000300014,
+            "version": 1
+          },
+          "validation": {
+            "01fd7756d60aa493d786287076664978152c6c3390db639341e0b1ba6d87d12f": {
+              "checkedMs": 1800000000009,
+              "class": "invalid",
+              "detail": null,
+              "httpStatus": 401,
+              "sha256": "01fd7756d60aa493d786287076664978152c6c3390db639341e0b1ba6d87d12f"
+            },
+            "51c2e918b046d8e53dd049a8cae4490c39a8f603eec13610874079fe47dbbd92": {
+              "checkedMs": 1800000300009,
+              "class": "valid",
+              "detail": null,
+              "httpStatus": 200,
+              "sha256": "51c2e918b046d8e53dd049a8cae4490c39a8f603eec13610874079fe47dbbd92"
+            }
+          }
+        },
+        "summary": {
+          "events": [
+            {
+              "action": "host",
+              "detail": null,
+              "fields": {
+                "activeThreads": "0",
+                "appServerVersion": "0.163.0",
+                "cadenceSeconds": "300",
+                "catalog": "ok",
+                "codexVersion": "0.163.0",
+                "credentialStale": "false",
+                "gateway": "ok",
+                "gatewayListener": "ok",
+                "managedCodexVersion": "0.163.0",
+                "pool": "ok",
+                "poolDeadSlots": "none",
+                "relay": "connected"
+              },
+              "host": "vps",
+              "result": "ok"
+            },
+            {
+              "action": "host",
+              "detail": null,
+              "fields": {
+                "activeThreads": "0",
+                "appServerVersion": "0.163.0",
+                "cadenceSeconds": "300",
+                "catalog": "ok",
+                "codexVersion": "0.163.0",
+                "credentialStale": "false",
+                "gateway": "not_applicable",
+                "gatewayListener": "unknown",
+                "managedCodexVersion": "0.163.0",
+                "pool": "ok",
+                "poolDeadSlots": "none",
+                "relay": "connected"
+              },
+              "host": "mac",
+              "result": "ok"
+            },
+            {
+              "action": "release",
+              "detail": null,
+              "fields": {
+                "latest": "0.163.0",
+                "mac": "0.163.0",
+                "pi": "0.163.0",
+                "vps": "0.163.0"
+              },
+              "host": null,
+              "result": "fleet"
+            },
+            {
+              "action": "validate",
+              "detail": null,
+              "fields": {
+                "cache": "ok",
+                "class": "valid",
+                "profile": "primary",
+                "store": "51c2e918",
+                "via": "mac"
+              },
+              "host": null,
+              "result": "asked"
+            },
+            {
+              "action": "host-local-credential",
+              "detail": null,
+              "fields": {
+                "profile": "primary",
+                "reason": "independent host-local generation; refresh validity is not proven by usage",
+                "validation": "valid"
+              },
+              "host": "mac",
+              "result": null
+            },
+            {
+              "action": "gateway-auth",
+              "detail": "",
+              "fields": {
+                "driftSlots": "",
+                "slots": "",
+                "source": "kv"
+              },
+              "host": "vps",
+              "result": "ok"
+            },
+            {
+              "action": "gateway-auth",
+              "detail": "",
+              "fields": {
+                "driftSlots": "",
+                "slots": "",
+                "source": "kv"
+              },
+              "host": "mac",
+              "result": "ok"
+            },
+            {
+              "action": "gateway-ensure",
+              "detail": null,
+              "fields": {
+                "action": "none",
+                "activeState": "active"
+              },
+              "host": "vps",
+              "result": "running"
+            }
+          ],
+          "finishedMs": 1800000300015,
+          "hostsChecked": [
+            "vps",
+            "mac"
+          ],
+          "notificationsSent": 0,
+          "notificationsSuppressed": 0,
+          "overallStatus": "ok",
+          "poolFailures": 0,
+          "repairsAttempted": 0,
+          "repairsDeferred": 0,
+          "sharesApplied": 0,
+          "startedMs": 1800000300000
+        }
+      },
+      "wallMs": [
+        1800000300000,
+        1800000300001,
+        1800000300002,
+        1800000300003,
+        1800000300004,
+        1800000300005,
+        1800000300006,
+        1800000300007,
+        1800000300008,
+        1800000300009,
+        1800000300010,
+        1800000300011,
+        1800000300012,
+        1800000300013,
+        1800000300014,
+        1800000300015
+      ]
+    },
+    {
+      "calls": [
+        {
+          "request": {
+            "args": [
+              "cycle"
+            ],
+            "deadlineMs": 45000,
+            "kind": "helper",
+            "profile": null,
+            "requestSha256": "f6b7f53961168e43aa6699dc2c2c18665b3ac34c80c5e1a91caa165b69c52702",
+            "stdinSha256": null,
+            "target": "vps",
+            "verb": "cycle"
+          },
+          "result": {
+            "process": {
+              "code": 0,
+              "durationMs": 1,
+              "stderrHex": "",
+              "stderrTruncated": false,
+              "stdoutHex": "7b2261636365737353686172696e67223a226163636573732d6f6e6c792d7631222c2263726564656e7469616c506f6c696379223a22686f73742d6c6f63616c222c2267617465776179223a7b226170706c696361626c65223a747275652c226865616c7468223a3230302c226c697374656e6572223a226f6b222c22726561636861626c65223a747275652c227265636f76657279456c696769626c65223a66616c73652c22737461747573223a226f6b222c22756e69745374617465223a22616374697665227d2c226761746577617941757468223a7b2264657461696c223a6e756c6c2c226472696674536c6f7473223a5b5d2c226661696c6564536c6f7473223a5b5d2c227374617465223a226f6b227d2c226f6b223a747275652c226f70223a226379636c65222c22706f6f6c223a7b226163636f756e74436f756e74223a312c2264656164536c6f7473223a5b5d2c22656d707479223a66616c73652c22736c6f7473223a5b7b2265787069726564223a66616c73652c22736c6f74223a317d5d2c22736f75726365223a226b76222c227374617465223a226f6b227d2c2270726f66696c6573223a5b7b22616363657373457870697265734d73223a313830303038363430303030302c226163636573734f776e6572223a7b226163636f756e74496448617368223a2231303130313031303130313031303130222c226c656166536861323536223a2237626333653733663432303364383164613135353631383739623563376162646362373533343065626661343634373330306634303036396163343862353565222c226f776e6572486f7374223a226d6163222c226f776e657250726f66696c65223a227072696d617279222c22736f75726365536861323536223a2235316332653931386230343664386535336464303439613863616534343930633339613866363033656563313336313038373430373966653437646262643932222c2275736572496448617368223a2232303230323032303230323032303230227d2c226163636f756e74496448617368223a2231303130313031303130313031303130222c22617574684d6f6465223a226368617467707441757468546f6b656e73222c22657869737473223a747275652c2268617352656672657368546f6b656e223a66616c73652c226c656166536861323536223a2237626333653733663432303364383164613135353631383739623563376162646362373533343065626661343634373330306634303036396163343862353565222c2270726f66696c65223a227072696d617279222c22736861323536223a2237626333653733663432303364383164613135353631383739623563376162646362373533343065626661343634373330306634303036396163343862353565222c2275736572496448617368223a2232303230323032303230323032303230227d5d2c2270726f746f636f6c56657273696f6e223a312c227265706f7274223a7b226163636f756e74223a6e756c6c2c2261707053657276657256657273696f6e223a22302e3136332e30222c22636174616c6f67223a7b22636f6e666967757265644d6f64656c223a2266697874757265222c22636f6e666967757265644d6f64656c50726573656e74223a747275652c226d6f64656c436f756e74223a312c22737461747573223a226f6b227d2c22636f64657850617468223a222f666978747572652f636f646578222c22636f64657856657273696f6e223a22302e3136332e30222c226461656d6f6e43726564656e7469616c223a7b2263726564656e7469616c4d74696d654d73223a313030302c226461656d6f6e537461727465644d73223a323030302c227374616c65223a66616c73657d2c2264657461696c223a6e756c6c2c22696e697469616c697a654d73223a312c226d616e61676564436f64657856657273696f6e223a22302e3136332e30222c22726174654c696d697473223a6e756c6c2c2272656d6f7465436f6e74726f6c223a7b22656e7669726f6e6d656e744964223a2266697874757265222c22737461747573223a22636f6e6e6563746564227d2c22736f636b657450726573656e74223a747275652c22737461747573223a226f6b222c2274687265616473223a7b22616374697665223a302c22746f74616c223a317d7d2c2276616c69646174696f6e73223a5b5d2c227665726273223a5b226379636c65222c22696e7370656374222c2270726f6265222c2276616c6964617465222c2276616c69646174652d616c6c222c22726566726573682d70726f66696c65222c227265636f766572222c22726573746172742d6461656d6f6e222c226c6f6773222c22757064617465222c22636f6e6669672d656e73757265222c22676174657761792d72656c6f6164222c22676174657761792d706f6f6c222c22676174657761792d706f6f6c2d726570616972222c22676174657761792d656e73757265222c22676174657761792d72657374617274222c2261646f7074222c226578706f7274222c22696d706f7274225d7d",
+              "stdoutTruncated": false,
+              "timedOut": false
+            }
+          }
+        },
+        {
+          "request": {
+            "args": [
+              "cycle"
+            ],
+            "deadlineMs": 45000,
+            "kind": "helper",
+            "profile": null,
+            "requestSha256": "e4ac3b99d470f3d78d736105e510623bc69e83528a264df4b2fbd243ffac7a28",
+            "stdinSha256": null,
+            "target": "mac",
+            "verb": "cycle"
+          },
+          "result": {
+            "process": {
+              "code": 0,
+              "durationMs": 1,
+              "stderrHex": "",
+              "stderrTruncated": false,
+              "stdoutHex": "7b2261636365737353686172696e67223a226163636573732d6f6e6c792d7631222c2263726564656e7469616c506f6c696379223a22686f73742d6c6f63616c222c2267617465776179223a7b226170706c696361626c65223a66616c73652c226c697374656e6572223a22756e6b6e6f776e222c227265636f76657279456c696769626c65223a66616c73652c22737461747573223a226e6f745f6170706c696361626c65227d2c226761746577617941757468223a7b2264657461696c223a6e756c6c2c226472696674536c6f7473223a5b5d2c226661696c6564536c6f7473223a5b5d2c227374617465223a226f6b227d2c226f6b223a747275652c226f70223a226379636c65222c22706f6f6c223a7b226163636f756e74436f756e74223a312c2264656164536c6f7473223a5b5d2c22656d707479223a66616c73652c22736c6f7473223a5b7b2265787069726564223a66616c73652c22736c6f74223a317d5d2c22736f75726365223a226b76222c227374617465223a226f6b227d2c2270726f66696c6573223a5b5d2c2270726f746f636f6c56657273696f6e223a312c227265706f7274223a7b226163636f756e74223a6e756c6c2c2261707053657276657256657273696f6e223a22302e3136332e30222c22636174616c6f67223a7b22636f6e666967757265644d6f64656c223a2266697874757265222c22636f6e666967757265644d6f64656c50726573656e74223a747275652c226d6f64656c436f756e74223a312c22737461747573223a226f6b227d2c22636f64657850617468223a222f666978747572652f636f646578222c22636f64657856657273696f6e223a22302e3136332e30222c226461656d6f6e43726564656e7469616c223a7b2263726564656e7469616c4d74696d654d73223a313030302c226461656d6f6e537461727465644d73223a323030302c227374616c65223a66616c73657d2c2264657461696c223a6e756c6c2c22696e697469616c697a654d73223a312c226d616e61676564436f64657856657273696f6e223a22302e3136332e30222c22726174654c696d697473223a6e756c6c2c2272656d6f7465436f6e74726f6c223a7b22656e7669726f6e6d656e744964223a2266697874757265222c22737461747573223a22636f6e6e6563746564227d2c22736f636b657450726573656e74223a747275652c22737461747573223a226f6b222c2274687265616473223a7b22616374697665223a302c22746f74616c223a317d7d2c2276616c69646174696f6e73223a5b5d2c227665726273223a5b226379636c65222c22696e7370656374222c2270726f6265222c2276616c6964617465222c2276616c69646174652d616c6c222c22726566726573682d70726f66696c65222c227265636f766572222c22726573746172742d6461656d6f6e222c226c6f6773222c22757064617465222c22636f6e6669672d656e73757265222c22676174657761792d72656c6f6164222c22676174657761792d706f6f6c222c22676174657761792d706f6f6c2d726570616972222c22676174657761792d656e73757265222c22676174657761792d72657374617274222c2261646f7074222c226578706f7274222c22696d706f7274225d7d",
+              "stdoutTruncated": false,
+              "timedOut": false
+            }
+          }
+        },
+        {
+          "request": {
+            "kind": "fixed",
+            "profile": null,
+            "requestSha256": "542a823b980deb9f4af1ac518792bd49d65a73da8e905210fcf3520cac5d34fc",
+            "target": "pi",
+            "verb": "cli-version"
+          },
+          "result": {
+            "process": {
+              "code": 0,
+              "durationMs": 1,
+              "stderrHex": "",
+              "stderrTruncated": false,
+              "stdoutHex": "636f6465782d636c6920302e3136332e300a",
+              "stdoutTruncated": false,
+              "timedOut": false
+            }
+          }
+        },
+        {
+          "request": {
+            "args": [
+              "inspect"
+            ],
+            "deadlineMs": 45000,
+            "kind": "helper",
+            "profile": null,
+            "requestSha256": "63501d892074011977ec4ba4dc4f21cf9d3a8a387ec7e83f35c774dcab25321c",
+            "stdinSha256": null,
+            "target": "pi",
+            "verb": "inspect"
+          },
+          "result": {
+            "process": {
+              "code": 0,
+              "durationMs": 1,
+              "stderrHex": "",
+              "stderrTruncated": false,
+              "stdoutHex": "7b226f6b223a747275652c226f70223a22696e7370656374222c2270726f66696c6573223a5b5d7d",
+              "stdoutTruncated": false,
+              "timedOut": false
+            }
+          }
+        },
+        {
+          "request": {
+            "args": [
+              "validate",
+              "primary"
+            ],
+            "deadlineMs": 15000,
+            "kind": "helper",
+            "profile": "primary",
+            "requestSha256": "8f7c813fb44a7e2b92f3c2e33d6cae73495eb263e3bd9fc20af00c1c15b143c5",
+            "stdinSha256": null,
+            "target": "vps",
+            "verb": "validate"
+          },
+          "result": {
+            "process": {
+              "code": 0,
+              "durationMs": 1,
+              "stderrHex": "",
+              "stderrTruncated": false,
+              "stdoutHex": "7b226f6b223a747275652c226f70223a2276616c6964617465222c22726573756c74223a7b22636c617373223a2276616c6964222c2264657461696c223a6e756c6c2c2268747470537461747573223a3230302c2270726f66696c65223a227072696d617279222c2276616c696461746564536861323536223a2237626333653733663432303364383164613135353631383739623563376162646362373533343065626661343634373330306634303036396163343862353565227d7d",
+              "stdoutTruncated": false,
+              "timedOut": false
+            }
+          }
+        }
+      ],
+      "lock": "acquired",
+      "monotonicMs": 610000,
+      "monotonicReads": [],
+      "rust": {
+        "attemptedEffects": [],
+        "sidecars": {
+          "ledger": {
+            "deliveredAt": {
+              "credential:vps:1010101010101010": 1799999940000
+            },
+            "version": 1
+          },
+          "state": {
+            "accessOwners": {
+              "vps:primary": {
+                "accountIdHash": "1010101010101010",
+                "leafSha256": "7bc3e73f4203d81da15561879b5c7abdcb75340ebfa4647300f40069ac48b55e",
+                "ownerHost": "mac",
+                "ownerProfile": "primary",
+                "sourceSha256": "51c2e918b046d8e53dd049a8cae4490c39a8f603eec13610874079fe47dbbd92",
+                "userIdHash": "2020202020202020"
+              }
+            },
+            "credentialAlerts": {},
+            "hosts": {
+              "mac": {
+                "consecutiveFailures": 0,
+                "gateway": "not_applicable",
+                "gatewayAttemptMs": null,
+                "gatewayFingerprint": null,
+                "gatewayOutcome": null,
+                "installedVersion": "0.163.0",
+                "lastCheckMs": 1800000600005,
+                "lastDaemonRestartMs": null,
+                "lastRecoveryMs": null,
+                "lastStatus": "ok",
+                "lastUpdateMs": null,
+                "nextDueMs": 1800000900000,
+                "relay": "connected",
+                "updateFailures": 0
+              },
+              "vps": {
+                "consecutiveFailures": 0,
+                "gateway": "ok",
+                "gatewayAttemptMs": null,
+                "gatewayFingerprint": null,
+                "gatewayOutcome": null,
+                "gatewayUnitState": "active",
+                "installedVersion": "0.163.0",
+                "lastCheckMs": 1800000600002,
+                "lastDaemonRestartMs": null,
+                "lastRecoveryMs": null,
+                "lastStatus": "ok",
+                "lastUpdateMs": null,
+                "nextDueMs": 1800000900000,
+                "relay": "connected",
+                "updateFailures": 0
+              }
+            },
+            "pins": {
+              "primary": "1010101010101010"
+            },
+            "refreshAttempts": {
+              "mac:primary": 1799999970000,
+              "vps:primary": 1799999940000
+            },
+            "release": {
+              "checkedMs": 1800000000001,
+              "latest": "0.163.0"
+            },
+            "repairAgent": null,
+            "repairAttempts": {},
+            "updatedMs": 1800000600014,
+            "version": 1
+          },
+          "validation": {
+            "01fd7756d60aa493d786287076664978152c6c3390db639341e0b1ba6d87d12f": {
+              "checkedMs": 1800000000009,
+              "class": "invalid",
+              "detail": null,
+              "httpStatus": 401,
+              "sha256": "01fd7756d60aa493d786287076664978152c6c3390db639341e0b1ba6d87d12f"
+            },
+            "51c2e918b046d8e53dd049a8cae4490c39a8f603eec13610874079fe47dbbd92": {
+              "checkedMs": 1800000300009,
+              "class": "valid",
+              "detail": null,
+              "httpStatus": 200,
+              "sha256": "51c2e918b046d8e53dd049a8cae4490c39a8f603eec13610874079fe47dbbd92"
+            },
+            "7bc3e73f4203d81da15561879b5c7abdcb75340ebfa4647300f40069ac48b55e": {
+              "checkedMs": 1800000600009,
+              "class": "valid",
+              "detail": null,
+              "httpStatus": 200,
+              "sha256": "7bc3e73f4203d81da15561879b5c7abdcb75340ebfa4647300f40069ac48b55e"
+            }
+          }
+        },
+        "summary": {
+          "events": [
+            {
+              "action": "host",
+              "detail": null,
+              "fields": {
+                "activeThreads": "0",
+                "appServerVersion": "0.163.0",
+                "cadenceSeconds": "300",
+                "catalog": "ok",
+                "codexVersion": "0.163.0",
+                "credentialStale": "false",
+                "gateway": "ok",
+                "gatewayListener": "ok",
+                "managedCodexVersion": "0.163.0",
+                "pool": "ok",
+                "poolDeadSlots": "none",
+                "relay": "connected"
+              },
+              "host": "vps",
+              "result": "ok"
+            },
+            {
+              "action": "host",
+              "detail": null,
+              "fields": {
+                "activeThreads": "0",
+                "appServerVersion": "0.163.0",
+                "cadenceSeconds": "300",
+                "catalog": "ok",
+                "codexVersion": "0.163.0",
+                "credentialStale": "false",
+                "gateway": "not_applicable",
+                "gatewayListener": "unknown",
+                "managedCodexVersion": "0.163.0",
+                "pool": "ok",
+                "poolDeadSlots": "none",
+                "relay": "connected"
+              },
+              "host": "mac",
+              "result": "ok"
+            },
+            {
+              "action": "release",
+              "detail": null,
+              "fields": {
+                "latest": "0.163.0",
+                "mac": "0.163.0",
+                "pi": "0.163.0",
+                "vps": "0.163.0"
+              },
+              "host": null,
+              "result": "fleet"
+            },
+            {
+              "action": "validate",
+              "detail": null,
+              "fields": {
+                "cache": "ok",
+                "class": "valid",
+                "profile": "primary",
+                "store": "7bc3e73f",
+                "via": "vps"
+              },
+              "host": null,
+              "result": "asked"
+            },
+            {
+              "action": "host-local-credential",
+              "detail": null,
+              "fields": {
+                "profile": "primary",
+                "reason": "independent host-local generation; refresh validity is not proven by usage",
+                "validation": "valid"
+              },
+              "host": "vps",
+              "result": null
+            },
+            {
+              "action": "gateway-auth",
+              "detail": "",
+              "fields": {
+                "driftSlots": "",
+                "slots": "",
+                "source": "kv"
+              },
+              "host": "vps",
+              "result": "ok"
+            },
+            {
+              "action": "gateway-auth",
+              "detail": "",
+              "fields": {
+                "driftSlots": "",
+                "slots": "",
+                "source": "kv"
+              },
+              "host": "mac",
+              "result": "ok"
+            },
+            {
+              "action": "gateway-ensure",
+              "detail": null,
+              "fields": {
+                "action": "none",
+                "activeState": "active"
+              },
+              "host": "vps",
+              "result": "running"
+            }
+          ],
+          "finishedMs": 1800000600015,
+          "hostsChecked": [
+            "vps",
+            "mac"
+          ],
+          "notificationsSent": 0,
+          "notificationsSuppressed": 0,
+          "overallStatus": "ok",
+          "poolFailures": 0,
+          "repairsAttempted": 0,
+          "repairsDeferred": 0,
+          "sharesApplied": 0,
+          "startedMs": 1800000600000
+        }
+      },
+      "wallMs": [
+        1800000600000,
+        1800000600001,
+        1800000600002,
+        1800000600003,
+        1800000600004,
+        1800000600005,
+        1800000600006,
+        1800000600007,
+        1800000600008,
+        1800000600009,
+        1800000600010,
+        1800000600011,
+        1800000600012,
+        1800000600013,
+        1800000600014,
+        1800000600015
+      ]
+    },
+    {
+      "calls": [
+        {
+          "request": {
+            "args": [
+              "cycle"
+            ],
+            "deadlineMs": 45000,
+            "kind": "helper",
+            "profile": null,
+            "requestSha256": "f6b7f53961168e43aa6699dc2c2c18665b3ac34c80c5e1a91caa165b69c52702",
+            "stdinSha256": null,
+            "target": "vps",
+            "verb": "cycle"
+          },
+          "result": {
+            "process": {
+              "code": 0,
+              "durationMs": 1,
+              "stderrHex": "",
+              "stderrTruncated": false,
+              "stdoutHex": "7b2261636365737353686172696e67223a226163636573732d6f6e6c792d7631222c2263726564656e7469616c506f6c696379223a22686f73742d6c6f63616c222c2267617465776179223a7b226170706c696361626c65223a747275652c226865616c7468223a3230302c226c697374656e6572223a226f6b222c22726561636861626c65223a747275652c227265636f76657279456c696769626c65223a66616c73652c22737461747573223a226f6b222c22756e69745374617465223a22616374697665227d2c226761746577617941757468223a7b2264657461696c223a6e756c6c2c226472696674536c6f7473223a5b5d2c226661696c6564536c6f7473223a5b5d2c227374617465223a226f6b227d2c226f6b223a747275652c226f70223a226379636c65222c22706f6f6c223a7b226163636f756e74436f756e74223a312c2264656164536c6f7473223a5b5d2c22656d707479223a66616c73652c22736c6f7473223a5b7b2265787069726564223a66616c73652c22736c6f74223a317d5d2c22736f75726365223a226b76222c227374617465223a226f6b227d2c2270726f66696c6573223a5b7b22616363657373457870697265734d73223a313830303038363430303030302c226163636573734f776e6572223a7b226163636f756e74496448617368223a2231303130313031303130313031303130222c226c656166536861323536223a2237626333653733663432303364383164613135353631383739623563376162646362373533343065626661343634373330306634303036396163343862353565222c226f776e6572486f7374223a226d6163222c226f776e657250726f66696c65223a227072696d617279222c22736f75726365536861323536223a2235316332653931386230343664386535336464303439613863616534343930633339613866363033656563313336313038373430373966653437646262643932222c2275736572496448617368223a2232303230323032303230323032303230227d2c226163636f756e74496448617368223a2231303130313031303130313031303130222c22617574684d6f6465223a226368617467707441757468546f6b656e73222c22657869737473223a747275652c2268617352656672657368546f6b656e223a66616c73652c226c656166536861323536223a2237626333653733663432303364383164613135353631383739623563376162646362373533343065626661343634373330306634303036396163343862353565222c2270726f66696c65223a227072696d617279222c22736861323536223a2237626333653733663432303364383164613135353631383739623563376162646362373533343065626661343634373330306634303036396163343862353565222c2275736572496448617368223a2232303230323032303230323032303230227d5d2c2270726f746f636f6c56657273696f6e223a312c227265706f7274223a7b226163636f756e74223a6e756c6c2c2261707053657276657256657273696f6e223a22302e3136332e30222c22636174616c6f67223a7b22636f6e666967757265644d6f64656c223a2266697874757265222c22636f6e666967757265644d6f64656c50726573656e74223a747275652c226d6f64656c436f756e74223a312c22737461747573223a226f6b227d2c22636f64657850617468223a222f666978747572652f636f646578222c22636f64657856657273696f6e223a22302e3136332e30222c226461656d6f6e43726564656e7469616c223a7b2263726564656e7469616c4d74696d654d73223a313030302c226461656d6f6e537461727465644d73223a323030302c227374616c65223a66616c73657d2c2264657461696c223a6e756c6c2c22696e697469616c697a654d73223a312c226d616e61676564436f64657856657273696f6e223a22302e3136332e30222c22726174654c696d697473223a6e756c6c2c2272656d6f7465436f6e74726f6c223a7b22656e7669726f6e6d656e744964223a2266697874757265222c22737461747573223a22636f6e6e6563746564227d2c22736f636b657450726573656e74223a747275652c22737461747573223a226f6b222c2274687265616473223a7b22616374697665223a302c22746f74616c223a317d7d2c2276616c69646174696f6e73223a5b5d2c227665726273223a5b226379636c65222c22696e7370656374222c2270726f6265222c2276616c6964617465222c2276616c69646174652d616c6c222c22726566726573682d70726f66696c65222c227265636f766572222c22726573746172742d6461656d6f6e222c226c6f6773222c22757064617465222c22636f6e6669672d656e73757265222c22676174657761792d72656c6f6164222c22676174657761792d706f6f6c222c22676174657761792d706f6f6c2d726570616972222c22676174657761792d656e73757265222c22676174657761792d72657374617274222c2261646f7074222c226578706f7274222c22696d706f7274225d7d",
+              "stdoutTruncated": false,
+              "timedOut": false
+            }
+          }
+        },
+        {
+          "request": {
+            "args": [
+              "cycle"
+            ],
+            "deadlineMs": 45000,
+            "kind": "helper",
+            "profile": null,
+            "requestSha256": "e4ac3b99d470f3d78d736105e510623bc69e83528a264df4b2fbd243ffac7a28",
+            "stdinSha256": null,
+            "target": "mac",
+            "verb": "cycle"
+          },
+          "result": {
+            "process": {
+              "code": 0,
+              "durationMs": 1,
+              "stderrHex": "",
+              "stderrTruncated": false,
+              "stdoutHex": "7b2261636365737353686172696e67223a226163636573732d6f6e6c792d7631222c2263726564656e7469616c506f6c696379223a22686f73742d6c6f63616c222c2267617465776179223a7b226170706c696361626c65223a66616c73652c226c697374656e6572223a22756e6b6e6f776e222c227265636f76657279456c696769626c65223a66616c73652c22737461747573223a226e6f745f6170706c696361626c65227d2c226761746577617941757468223a7b2264657461696c223a6e756c6c2c226472696674536c6f7473223a5b5d2c226661696c6564536c6f7473223a5b5d2c227374617465223a226f6b227d2c226f6b223a747275652c226f70223a226379636c65222c22706f6f6c223a7b226163636f756e74436f756e74223a312c2264656164536c6f7473223a5b5d2c22656d707479223a66616c73652c22736c6f7473223a5b7b2265787069726564223a66616c73652c22736c6f74223a317d5d2c22736f75726365223a226b76222c227374617465223a226f6b227d2c2270726f66696c6573223a5b5d2c2270726f746f636f6c56657273696f6e223a312c227265706f7274223a7b226163636f756e74223a6e756c6c2c2261707053657276657256657273696f6e223a22302e3136332e30222c22636174616c6f67223a7b22636f6e666967757265644d6f64656c223a2266697874757265222c22636f6e666967757265644d6f64656c50726573656e74223a747275652c226d6f64656c436f756e74223a312c22737461747573223a226f6b227d2c22636f64657850617468223a222f666978747572652f636f646578222c22636f64657856657273696f6e223a22302e3136332e30222c226461656d6f6e43726564656e7469616c223a7b2263726564656e7469616c4d74696d654d73223a313030302c226461656d6f6e537461727465644d73223a323030302c227374616c65223a66616c73657d2c2264657461696c223a6e756c6c2c22696e697469616c697a654d73223a312c226d616e61676564436f64657856657273696f6e223a22302e3136332e30222c22726174654c696d697473223a6e756c6c2c2272656d6f7465436f6e74726f6c223a7b22656e7669726f6e6d656e744964223a2266697874757265222c22737461747573223a22636f6e6e6563746564227d2c22736f636b657450726573656e74223a747275652c22737461747573223a226f6b222c2274687265616473223a7b22616374697665223a302c22746f74616c223a317d7d2c2276616c69646174696f6e73223a5b5d2c227665726273223a5b226379636c65222c22696e7370656374222c2270726f6265222c2276616c6964617465222c2276616c69646174652d616c6c222c22726566726573682d70726f66696c65222c227265636f766572222c22726573746172742d6461656d6f6e222c226c6f6773222c22757064617465222c22636f6e6669672d656e73757265222c22676174657761792d72656c6f6164222c22676174657761792d706f6f6c222c22676174657761792d706f6f6c2d726570616972222c22676174657761792d656e73757265222c22676174657761792d72657374617274222c2261646f7074222c226578706f7274222c22696d706f7274225d7d",
+              "stdoutTruncated": false,
+              "timedOut": false
+            }
+          }
+        },
+        {
+          "request": {
+            "kind": "fixed",
+            "profile": null,
+            "requestSha256": "542a823b980deb9f4af1ac518792bd49d65a73da8e905210fcf3520cac5d34fc",
+            "target": "pi",
+            "verb": "cli-version"
+          },
+          "result": {
+            "process": {
+              "code": 0,
+              "durationMs": 1,
+              "stderrHex": "",
+              "stderrTruncated": false,
+              "stdoutHex": "636f6465782d636c6920302e3136332e300a",
+              "stdoutTruncated": false,
+              "timedOut": false
+            }
+          }
+        },
+        {
+          "request": {
+            "args": [
+              "inspect"
+            ],
+            "deadlineMs": 45000,
+            "kind": "helper",
+            "profile": null,
+            "requestSha256": "63501d892074011977ec4ba4dc4f21cf9d3a8a387ec7e83f35c774dcab25321c",
+            "stdinSha256": null,
+            "target": "pi",
+            "verb": "inspect"
+          },
+          "result": {
+            "process": {
+              "code": 0,
+              "durationMs": 1,
+              "stderrHex": "",
+              "stderrTruncated": false,
+              "stdoutHex": "7b226f6b223a747275652c226f70223a22696e7370656374222c2270726f66696c6573223a5b5d7d",
+              "stdoutTruncated": false,
+              "timedOut": false
+            }
+          }
+        }
+      ],
+      "lock": "acquired",
+      "monotonicMs": 910000,
+      "monotonicReads": [],
+      "rust": {
+        "attemptedEffects": [],
+        "sidecars": {
+          "ledger": {
+            "deliveredAt": {
+              "credential:vps:1010101010101010": 1799999940000
+            },
+            "version": 1
+          },
+          "state": {
+            "accessOwners": {
+              "vps:primary": {
+                "accountIdHash": "1010101010101010",
+                "leafSha256": "7bc3e73f4203d81da15561879b5c7abdcb75340ebfa4647300f40069ac48b55e",
+                "ownerHost": "mac",
+                "ownerProfile": "primary",
+                "sourceSha256": "51c2e918b046d8e53dd049a8cae4490c39a8f603eec13610874079fe47dbbd92",
+                "userIdHash": "2020202020202020"
+              }
+            },
+            "credentialAlerts": {},
+            "hosts": {
+              "mac": {
+                "consecutiveFailures": 0,
+                "gateway": "not_applicable",
+                "gatewayAttemptMs": null,
+                "gatewayFingerprint": null,
+                "gatewayOutcome": null,
+                "installedVersion": "0.163.0",
+                "lastCheckMs": 1800000900005,
+                "lastDaemonRestartMs": null,
+                "lastRecoveryMs": null,
+                "lastStatus": "ok",
+                "lastUpdateMs": null,
+                "nextDueMs": 1800001200000,
+                "relay": "connected",
+                "updateFailures": 0
+              },
+              "vps": {
+                "consecutiveFailures": 0,
+                "gateway": "ok",
+                "gatewayAttemptMs": null,
+                "gatewayFingerprint": null,
+                "gatewayOutcome": null,
+                "gatewayUnitState": "active",
+                "installedVersion": "0.163.0",
+                "lastCheckMs": 1800000900002,
+                "lastDaemonRestartMs": null,
+                "lastRecoveryMs": null,
+                "lastStatus": "ok",
+                "lastUpdateMs": null,
+                "nextDueMs": 1800001200000,
+                "relay": "connected",
+                "updateFailures": 0
+              }
+            },
+            "pins": {
+              "primary": "1010101010101010"
+            },
+            "refreshAttempts": {
+              "mac:primary": 1799999970000,
+              "vps:primary": 1799999940000
+            },
+            "release": {
+              "checkedMs": 1800000000001,
+              "latest": "0.163.0"
+            },
+            "repairAgent": null,
+            "repairAttempts": {},
+            "updatedMs": 1800000900014,
+            "version": 1
+          },
+          "validation": {
+            "01fd7756d60aa493d786287076664978152c6c3390db639341e0b1ba6d87d12f": {
+              "checkedMs": 1800000000009,
+              "class": "invalid",
+              "detail": null,
+              "httpStatus": 401,
+              "sha256": "01fd7756d60aa493d786287076664978152c6c3390db639341e0b1ba6d87d12f"
+            },
+            "51c2e918b046d8e53dd049a8cae4490c39a8f603eec13610874079fe47dbbd92": {
+              "checkedMs": 1800000300009,
+              "class": "valid",
+              "detail": null,
+              "httpStatus": 200,
+              "sha256": "51c2e918b046d8e53dd049a8cae4490c39a8f603eec13610874079fe47dbbd92"
+            },
+            "7bc3e73f4203d81da15561879b5c7abdcb75340ebfa4647300f40069ac48b55e": {
+              "checkedMs": 1800000600009,
+              "class": "valid",
+              "detail": null,
+              "httpStatus": 200,
+              "sha256": "7bc3e73f4203d81da15561879b5c7abdcb75340ebfa4647300f40069ac48b55e"
+            }
+          }
+        },
+        "summary": {
+          "events": [
+            {
+              "action": "host",
+              "detail": null,
+              "fields": {
+                "activeThreads": "0",
+                "appServerVersion": "0.163.0",
+                "cadenceSeconds": "300",
+                "catalog": "ok",
+                "codexVersion": "0.163.0",
+                "credentialStale": "false",
+                "gateway": "ok",
+                "gatewayListener": "ok",
+                "managedCodexVersion": "0.163.0",
+                "pool": "ok",
+                "poolDeadSlots": "none",
+                "relay": "connected"
+              },
+              "host": "vps",
+              "result": "ok"
+            },
+            {
+              "action": "host",
+              "detail": null,
+              "fields": {
+                "activeThreads": "0",
+                "appServerVersion": "0.163.0",
+                "cadenceSeconds": "300",
+                "catalog": "ok",
+                "codexVersion": "0.163.0",
+                "credentialStale": "false",
+                "gateway": "not_applicable",
+                "gatewayListener": "unknown",
+                "managedCodexVersion": "0.163.0",
+                "pool": "ok",
+                "poolDeadSlots": "none",
+                "relay": "connected"
+              },
+              "host": "mac",
+              "result": "ok"
+            },
+            {
+              "action": "release",
+              "detail": null,
+              "fields": {
+                "latest": "0.163.0",
+                "mac": "0.163.0",
+                "pi": "0.163.0",
+                "vps": "0.163.0"
+              },
+              "host": null,
+              "result": "fleet"
+            },
+            {
+              "action": "validate",
+              "detail": null,
+              "fields": {
+                "class": "valid",
+                "profile": "primary",
+                "store": "7bc3e73f"
+              },
+              "host": null,
+              "result": "cached"
+            },
+            {
+              "action": "host-local-credential",
+              "detail": null,
+              "fields": {
+                "profile": "primary",
+                "reason": "independent host-local generation; refresh validity is not proven by usage",
+                "validation": "valid"
+              },
+              "host": "vps",
+              "result": null
+            },
+            {
+              "action": "gateway-auth",
+              "detail": "",
+              "fields": {
+                "driftSlots": "",
+                "slots": "",
+                "source": "kv"
+              },
+              "host": "vps",
+              "result": "ok"
+            },
+            {
+              "action": "gateway-auth",
+              "detail": "",
+              "fields": {
+                "driftSlots": "",
+                "slots": "",
+                "source": "kv"
+              },
+              "host": "mac",
+              "result": "ok"
+            },
+            {
+              "action": "gateway-ensure",
+              "detail": null,
+              "fields": {
+                "action": "none",
+                "activeState": "active"
+              },
+              "host": "vps",
+              "result": "running"
+            }
+          ],
+          "finishedMs": 1800000900015,
+          "hostsChecked": [
+            "vps",
+            "mac"
+          ],
+          "notificationsSent": 0,
+          "notificationsSuppressed": 0,
+          "overallStatus": "ok",
+          "poolFailures": 0,
+          "repairsAttempted": 0,
+          "repairsDeferred": 0,
+          "sharesApplied": 0,
+          "startedMs": 1800000900000
+        }
+      },
+      "wallMs": [
+        1800000900000,
+        1800000900001,
+        1800000900002,
+        1800000900003,
+        1800000900004,
+        1800000900005,
+        1800000900006,
+        1800000900007,
+        1800000900008,
+        1800000900009,
+        1800000900010,
+        1800000900011,
+        1800000900012,
+        1800000900013,
+        1800000900014,
+        1800000900015
+      ]
+    },
+    {
+      "calls": [
+        {
+          "request": {
+            "args": [
+              "cycle"
+            ],
+            "deadlineMs": 45000,
+            "kind": "helper",
+            "profile": null,
+            "requestSha256": "f6b7f53961168e43aa6699dc2c2c18665b3ac34c80c5e1a91caa165b69c52702",
+            "stdinSha256": null,
+            "target": "vps",
+            "verb": "cycle"
+          },
+          "result": {
+            "process": {
+              "code": 0,
+              "durationMs": 1,
+              "stderrHex": "",
+              "stderrTruncated": false,
+              "stdoutHex": "7b2261636365737353686172696e67223a226163636573732d6f6e6c792d7631222c2263726564656e7469616c506f6c696379223a22686f73742d6c6f63616c222c2267617465776179223a7b226170706c696361626c65223a747275652c226865616c7468223a3230302c226c697374656e6572223a226f6b222c22726561636861626c65223a747275652c227265636f76657279456c696769626c65223a66616c73652c22737461747573223a226f6b222c22756e69745374617465223a22616374697665227d2c226761746577617941757468223a7b2264657461696c223a6e756c6c2c226472696674536c6f7473223a5b5d2c226661696c6564536c6f7473223a5b5d2c227374617465223a226f6b227d2c226f6b223a747275652c226f70223a226379636c65222c22706f6f6c223a7b226163636f756e74436f756e74223a312c2264656164536c6f7473223a5b5d2c22656d707479223a66616c73652c22736c6f7473223a5b7b2265787069726564223a66616c73652c22736c6f74223a317d5d2c22736f75726365223a226b76222c227374617465223a226f6b227d2c2270726f66696c6573223a5b5d2c2270726f746f636f6c56657273696f6e223a312c227265706f7274223a7b226163636f756e74223a6e756c6c2c2261707053657276657256657273696f6e223a22302e3136332e30222c22636174616c6f67223a7b22636f6e666967757265644d6f64656c223a2266697874757265222c22636f6e666967757265644d6f64656c50726573656e74223a747275652c226d6f64656c436f756e74223a312c22737461747573223a226f6b227d2c22636f64657850617468223a222f666978747572652f636f646578222c22636f64657856657273696f6e223a22302e3136332e30222c226461656d6f6e43726564656e7469616c223a7b2263726564656e7469616c4d74696d654d73223a313030302c226461656d6f6e537461727465644d73223a323030302c227374616c65223a66616c73657d2c2264657461696c223a6e756c6c2c22696e697469616c697a654d73223a312c226d616e61676564436f64657856657273696f6e223a22302e3136332e30222c22726174654c696d697473223a6e756c6c2c2272656d6f7465436f6e74726f6c223a7b22656e7669726f6e6d656e744964223a2266697874757265222c22737461747573223a22636f6e6e6563746564227d2c22736f636b657450726573656e74223a747275652c22737461747573223a226f6b222c2274687265616473223a7b22616374697665223a302c22746f74616c223a317d7d2c2276616c69646174696f6e73223a5b5d2c227665726273223a5b226379636c65222c22696e7370656374222c2270726f6265222c2276616c6964617465222c2276616c69646174652d616c6c222c22726566726573682d70726f66696c65222c227265636f766572222c22726573746172742d6461656d6f6e222c226c6f6773222c22757064617465222c22636f6e6669672d656e73757265222c22676174657761792d72656c6f6164222c22676174657761792d706f6f6c222c22676174657761792d706f6f6c2d726570616972222c22676174657761792d656e73757265222c22676174657761792d72657374617274222c2261646f7074222c226578706f7274222c22696d706f7274225d7d",
+              "stdoutTruncated": false,
+              "timedOut": false
+            }
+          }
+        },
+        {
+          "request": {
+            "args": [
+              "cycle"
+            ],
+            "deadlineMs": 45000,
+            "kind": "helper",
+            "profile": null,
+            "requestSha256": "e4ac3b99d470f3d78d736105e510623bc69e83528a264df4b2fbd243ffac7a28",
+            "stdinSha256": null,
+            "target": "mac",
+            "verb": "cycle"
+          },
+          "result": {
+            "process": {
+              "code": 0,
+              "durationMs": 1,
+              "stderrHex": "",
+              "stderrTruncated": false,
+              "stdoutHex": "7b2261636365737353686172696e67223a226163636573732d6f6e6c792d7631222c2263726564656e7469616c506f6c696379223a22686f73742d6c6f63616c222c2267617465776179223a7b226170706c696361626c65223a66616c73652c226c697374656e6572223a22756e6b6e6f776e222c227265636f76657279456c696769626c65223a66616c73652c22737461747573223a226e6f745f6170706c696361626c65227d2c226761746577617941757468223a7b2264657461696c223a6e756c6c2c226472696674536c6f7473223a5b5d2c226661696c6564536c6f7473223a5b5d2c227374617465223a226f6b227d2c226f6b223a747275652c226f70223a226379636c65222c22706f6f6c223a7b226163636f756e74436f756e74223a312c2264656164536c6f7473223a5b5d2c22656d707479223a66616c73652c22736c6f7473223a5b7b2265787069726564223a66616c73652c22736c6f74223a317d5d2c22736f75726365223a226b76222c227374617465223a226f6b227d2c2270726f66696c6573223a5b7b22616363657373457870697265734d73223a313830303038363430303030302c226163636f756e74496448617368223a2231303130313031303130313031303130222c22617574684d6f6465223a2263686174677074222c22657869737473223a747275652c2268617352656672657368546f6b656e223a747275652c226c617374526566726573684d73223a313739393939393934303030302c226c656166536861323536223a2237626333653733663432303364383164613135353631383739623563376162646362373533343065626661343634373330306634303036396163343862353565222c2270726f66696c65223a227072696d617279222c22736861323536223a2235316332653931386230343664386535336464303439613863616534343930633339613866363033656563313336313038373430373966653437646262643932222c2275736572496448617368223a2232303230323032303230323032303230227d5d2c2270726f746f636f6c56657273696f6e223a312c227265706f7274223a7b226163636f756e74223a6e756c6c2c2261707053657276657256657273696f6e223a22302e3136332e30222c22636174616c6f67223a7b22636f6e666967757265644d6f64656c223a2266697874757265222c22636f6e666967757265644d6f64656c50726573656e74223a747275652c226d6f64656c436f756e74223a312c22737461747573223a226f6b227d2c22636f64657850617468223a222f666978747572652f636f646578222c22636f64657856657273696f6e223a22302e3136332e30222c226461656d6f6e43726564656e7469616c223a7b2263726564656e7469616c4d74696d654d73223a313030302c226461656d6f6e537461727465644d73223a323030302c227374616c65223a66616c73657d2c2264657461696c223a6e756c6c2c22696e697469616c697a654d73223a312c226d616e61676564436f64657856657273696f6e223a22302e3136332e30222c22726174654c696d697473223a6e756c6c2c2272656d6f7465436f6e74726f6c223a7b22656e7669726f6e6d656e744964223a2266697874757265222c22737461747573223a22636f6e6e6563746564227d2c22736f636b657450726573656e74223a747275652c22737461747573223a226f6b222c2274687265616473223a7b22616374697665223a302c22746f74616c223a317d7d2c2276616c69646174696f6e73223a5b5d2c227665726273223a5b226379636c65222c22696e7370656374222c2270726f6265222c2276616c6964617465222c2276616c69646174652d616c6c222c22726566726573682d70726f66696c65222c227265636f766572222c22726573746172742d6461656d6f6e222c226c6f6773222c22757064617465222c22636f6e6669672d656e73757265222c22676174657761792d72656c6f6164222c22676174657761792d706f6f6c222c22676174657761792d706f6f6c2d726570616972222c22676174657761792d656e73757265222c22676174657761792d72657374617274222c2261646f7074222c226578706f7274222c22696d706f7274225d7d",
+              "stdoutTruncated": false,
+              "timedOut": false
+            }
+          }
+        },
+        {
+          "request": {
+            "kind": "fixed",
+            "profile": null,
+            "requestSha256": "542a823b980deb9f4af1ac518792bd49d65a73da8e905210fcf3520cac5d34fc",
+            "target": "pi",
+            "verb": "cli-version"
+          },
+          "result": {
+            "process": {
+              "code": 0,
+              "durationMs": 1,
+              "stderrHex": "",
+              "stderrTruncated": false,
+              "stdoutHex": "636f6465782d636c6920302e3136332e300a",
+              "stdoutTruncated": false,
+              "timedOut": false
+            }
+          }
+        },
+        {
+          "request": {
+            "args": [
+              "inspect"
+            ],
+            "deadlineMs": 45000,
+            "kind": "helper",
+            "profile": null,
+            "requestSha256": "63501d892074011977ec4ba4dc4f21cf9d3a8a387ec7e83f35c774dcab25321c",
+            "stdinSha256": null,
+            "target": "pi",
+            "verb": "inspect"
+          },
+          "result": {
+            "process": {
+              "code": 0,
+              "durationMs": 1,
+              "stderrHex": "",
+              "stderrTruncated": false,
+              "stdoutHex": "7b226f6b223a747275652c226f70223a22696e7370656374222c2270726f66696c6573223a5b5d7d",
+              "stdoutTruncated": false,
+              "timedOut": false
+            }
+          }
+        }
+      ],
+      "lock": "acquired",
+      "monotonicMs": 1210000,
+      "monotonicReads": [],
+      "rust": {
+        "attemptedEffects": [],
+        "sidecars": {
+          "ledger": {
+            "deliveredAt": {
+              "credential:vps:1010101010101010": 1799999940000
+            },
+            "version": 1
+          },
+          "state": {
+            "accessOwners": {
+              "vps:primary": {
+                "accountIdHash": "1010101010101010",
+                "leafSha256": "7bc3e73f4203d81da15561879b5c7abdcb75340ebfa4647300f40069ac48b55e",
+                "ownerHost": "mac",
+                "ownerProfile": "primary",
+                "sourceSha256": "51c2e918b046d8e53dd049a8cae4490c39a8f603eec13610874079fe47dbbd92",
+                "userIdHash": "2020202020202020"
+              }
+            },
+            "credentialAlerts": {},
+            "hosts": {
+              "mac": {
+                "consecutiveFailures": 0,
+                "gateway": "not_applicable",
+                "gatewayAttemptMs": null,
+                "gatewayFingerprint": null,
+                "gatewayOutcome": null,
+                "installedVersion": "0.163.0",
+                "lastCheckMs": 1800001200005,
+                "lastDaemonRestartMs": null,
+                "lastRecoveryMs": null,
+                "lastStatus": "ok",
+                "lastUpdateMs": null,
+                "nextDueMs": 1800001500000,
+                "relay": "connected",
+                "updateFailures": 0
+              },
+              "vps": {
+                "consecutiveFailures": 0,
+                "gateway": "ok",
+                "gatewayAttemptMs": null,
+                "gatewayFingerprint": null,
+                "gatewayOutcome": null,
+                "gatewayUnitState": "active",
+                "installedVersion": "0.163.0",
+                "lastCheckMs": 1800001200002,
+                "lastDaemonRestartMs": null,
+                "lastRecoveryMs": null,
+                "lastStatus": "ok",
+                "lastUpdateMs": null,
+                "nextDueMs": 1800001500000,
+                "relay": "connected",
+                "updateFailures": 0
+              }
+            },
+            "pins": {
+              "primary": "1010101010101010"
+            },
+            "refreshAttempts": {
+              "mac:primary": 1799999970000,
+              "vps:primary": 1799999940000
+            },
+            "release": {
+              "checkedMs": 1800000000001,
+              "latest": "0.163.0"
+            },
+            "repairAgent": null,
+            "repairAttempts": {},
+            "updatedMs": 1800001200014,
+            "version": 1
+          },
+          "validation": {
+            "01fd7756d60aa493d786287076664978152c6c3390db639341e0b1ba6d87d12f": {
+              "checkedMs": 1800000000009,
+              "class": "invalid",
+              "detail": null,
+              "httpStatus": 401,
+              "sha256": "01fd7756d60aa493d786287076664978152c6c3390db639341e0b1ba6d87d12f"
+            },
+            "51c2e918b046d8e53dd049a8cae4490c39a8f603eec13610874079fe47dbbd92": {
+              "checkedMs": 1800000300009,
+              "class": "valid",
+              "detail": null,
+              "httpStatus": 200,
+              "sha256": "51c2e918b046d8e53dd049a8cae4490c39a8f603eec13610874079fe47dbbd92"
+            },
+            "7bc3e73f4203d81da15561879b5c7abdcb75340ebfa4647300f40069ac48b55e": {
+              "checkedMs": 1800000600009,
+              "class": "valid",
+              "detail": null,
+              "httpStatus": 200,
+              "sha256": "7bc3e73f4203d81da15561879b5c7abdcb75340ebfa4647300f40069ac48b55e"
+            }
+          }
+        },
+        "summary": {
+          "events": [
+            {
+              "action": "host",
+              "detail": null,
+              "fields": {
+                "activeThreads": "0",
+                "appServerVersion": "0.163.0",
+                "cadenceSeconds": "300",
+                "catalog": "ok",
+                "codexVersion": "0.163.0",
+                "credentialStale": "false",
+                "gateway": "ok",
+                "gatewayListener": "ok",
+                "managedCodexVersion": "0.163.0",
+                "pool": "ok",
+                "poolDeadSlots": "none",
+                "relay": "connected"
+              },
+              "host": "vps",
+              "result": "ok"
+            },
+            {
+              "action": "host",
+              "detail": null,
+              "fields": {
+                "activeThreads": "0",
+                "appServerVersion": "0.163.0",
+                "cadenceSeconds": "300",
+                "catalog": "ok",
+                "codexVersion": "0.163.0",
+                "credentialStale": "false",
+                "gateway": "not_applicable",
+                "gatewayListener": "unknown",
+                "managedCodexVersion": "0.163.0",
+                "pool": "ok",
+                "poolDeadSlots": "none",
+                "relay": "connected"
+              },
+              "host": "mac",
+              "result": "ok"
+            },
+            {
+              "action": "release",
+              "detail": null,
+              "fields": {
+                "latest": "0.163.0",
+                "mac": "0.163.0",
+                "pi": "0.163.0",
+                "vps": "0.163.0"
+              },
+              "host": null,
+              "result": "fleet"
+            },
+            {
+              "action": "validate",
+              "detail": null,
+              "fields": {
+                "class": "valid",
+                "profile": "primary",
+                "store": "51c2e918"
+              },
+              "host": null,
+              "result": "cached"
+            },
+            {
+              "action": "host-local-credential",
+              "detail": null,
+              "fields": {
+                "profile": "primary",
+                "reason": "independent host-local generation; refresh validity is not proven by usage",
+                "validation": "valid"
+              },
+              "host": "mac",
+              "result": null
+            },
+            {
+              "action": "gateway-auth",
+              "detail": "",
+              "fields": {
+                "driftSlots": "",
+                "slots": "",
+                "source": "kv"
+              },
+              "host": "vps",
+              "result": "ok"
+            },
+            {
+              "action": "gateway-auth",
+              "detail": "",
+              "fields": {
+                "driftSlots": "",
+                "slots": "",
+                "source": "kv"
+              },
+              "host": "mac",
+              "result": "ok"
+            },
+            {
+              "action": "gateway-ensure",
+              "detail": null,
+              "fields": {
+                "action": "none",
+                "activeState": "active"
+              },
+              "host": "vps",
+              "result": "running"
+            }
+          ],
+          "finishedMs": 1800001200015,
+          "hostsChecked": [
+            "vps",
+            "mac"
+          ],
+          "notificationsSent": 0,
+          "notificationsSuppressed": 0,
+          "overallStatus": "ok",
+          "poolFailures": 0,
+          "repairsAttempted": 0,
+          "repairsDeferred": 0,
+          "sharesApplied": 0,
+          "startedMs": 1800001200000
+        }
+      },
+      "wallMs": [
+        1800001200000,
+        1800001200001,
+        1800001200002,
+        1800001200003,
+        1800001200004,
+        1800001200005,
+        1800001200006,
+        1800001200007,
+        1800001200008,
+        1800001200009,
+        1800001200010,
+        1800001200011,
+        1800001200012,
+        1800001200013,
+        1800001200014,
+        1800001200015
+      ]
+    }
+  ],
+  "format": "shadow-record",
+  "initial": {
+    "ledger": null,
+    "state": {
+      "accessOwners": {
+        "vps:primary": {
+          "accountIdHash": "1010101010101010",
+          "leafSha256": "7bc3e73f4203d81da15561879b5c7abdcb75340ebfa4647300f40069ac48b55e",
+          "ownerHost": "mac",
+          "ownerProfile": "primary",
+          "sourceSha256": "51c2e918b046d8e53dd049a8cae4490c39a8f603eec13610874079fe47dbbd92",
+          "userIdHash": "2020202020202020"
+        }
+      },
+      "credentialAlerts": {
+        "vps:1010101010101010": 1799999940000
+      },
+      "hosts": {
+        "mac": {
+          "consecutiveFailures": 0,
+          "gateway": null,
+          "gatewayAttemptMs": null,
+          "gatewayFingerprint": null,
+          "gatewayOutcome": null,
+          "installedVersion": null,
+          "lastCheckMs": null,
+          "lastDaemonRestartMs": null,
+          "lastRecoveryMs": null,
+          "lastStatus": "pending",
+          "lastUpdateMs": null,
+          "nextDueMs": 1800000000000,
+          "relay": null,
+          "updateFailures": 0
+        },
+        "vps": {
+          "consecutiveFailures": 0,
+          "gateway": null,
+          "gatewayAttemptMs": null,
+          "gatewayFingerprint": null,
+          "gatewayOutcome": null,
+          "installedVersion": null,
+          "lastCheckMs": null,
+          "lastDaemonRestartMs": null,
+          "lastRecoveryMs": null,
+          "lastStatus": "pending",
+          "lastUpdateMs": null,
+          "nextDueMs": 1800000000000,
+          "relay": null,
+          "updateFailures": 0
+        }
+      },
+      "pins": {
+        "primary": "1010101010101010"
+      },
+      "refreshAttempts": {
+        "mac:primary": 1799999970000,
+        "vps:primary": 1799999940000
+      },
+      "release": null,
+      "repairAgent": null,
+      "updatedMs": 1800000000000,
+      "version": 1
+    },
+    "validation": null
+  },
+  "rustRevision": "992fd0456a2c7e9e1d64d0fd4df258eb52c0f8b1",
+  "version": 1
+}

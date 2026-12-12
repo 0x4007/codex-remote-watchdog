@@ -1,4 +1,5 @@
 #include "fixtures.hpp"
+#include "replay_summary.hpp"
 #include "watchdog/controller/controller.hpp"
 #include "watchdog/io/fd.hpp"
 
@@ -260,26 +261,6 @@ private:
     bool unsupported_ = false;
 };
 
-Json summarize(const controller::CycleSummary& summary) {
-    JsonArray hosts;
-    for (const auto host : summary.hosts_checked) hosts.emplace_back(core::as_str(host));
-    JsonArray events;
-    for (const auto& event : summary.events) events.push_back(controller::to_json(event));
-    return JsonObject{
-        {"startedMs", summary.started_ms},
-        {"finishedMs", summary.finished_ms},
-        {"hostsChecked", std::move(hosts)},
-        {"overallStatus", summary.overall_status},
-        {"notificationsSent", summary.notifications_sent},
-        {"notificationsSuppressed", summary.notifications_suppressed},
-        {"repairsAttempted", summary.repairs_attempted},
-        {"repairsDeferred", summary.repairs_deferred},
-        {"sharesApplied", summary.shares_applied},
-        {"poolFailures", summary.pool_failures},
-        {"events", std::move(events)},
-    };
-}
-
 struct Trace {
     JsonArray cycles;
     bool unsupported = false;
@@ -301,7 +282,7 @@ Trace run_sequence(const std::vector<CycleInput>& sequence, const HelperWire& wi
         trace.cycles.emplace_back(JsonObject{
             {"complete", complete},
             {"calls", runtime.take_calls()},
-            {"summary", summarize(*summary)},
+            {"summary", parity::summarize(*summary)},
             {"state", read_object(paths.state_file, max_state_bytes, error)},
             {"ledger", read_object(paths.root / "notification-cooldowns.json", max_state_bytes, error, true)},
             {"validation", read_object(paths.root / "validation.json", max_state_bytes, error, true)},
