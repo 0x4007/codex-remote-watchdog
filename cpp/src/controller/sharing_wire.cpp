@@ -46,11 +46,21 @@ JsonObject binding_fields(const AccessBinding& binding) {
 std::optional<AccessBinding> export_binding(const JsonObject& fields) {
     JsonObject actual;
     for (const auto& entry : fields) {
-        if (entry.first != "auth" && entry.first != "sharing" && entry.first != "op") {
+        if (entry.first != "auth" && entry.first != "sharing" && entry.first != "op" &&
+            entry.first != "handover") {
             actual.push_back(entry);
         }
     }
     return decode_access_binding(Json{std::move(actual)});
+}
+
+bool valid_export_handover(const Json& access) {
+    const auto* handover = access.get("handover");
+    if (!handover || handover->is_null()) {
+        return true;
+    }
+    const auto witness = credentials::decode_owner_handover(*handover);
+    return witness && witness->has_valid_shape();
 }
 
 std::optional<ExternalAuth> decode_external_auth(const Json* auth) {
@@ -181,13 +191,26 @@ Json encode_external_auth(const ExternalAuth& auth) {
     return object;
 }
 
+std::optional<OwnerHandover> make_owner_handover(const AccessBinding& previous,
+                                                const std::string& previous_sha256) {
+    const auto host = credentials::parse_owner_host(state::as_str(previous.owner_host));
+    if (!host || previous.owner_profile.value() != "primary") {
+        return std::nullopt;
+    }
+    return OwnerHandover{*host, credentials::SharedProfile::primary, previous_sha256};
+}
+
 std::vector<std::uint8_t> access_request_bytes(const AccessBinding& binding,
-                                               AccessOperation operation, const ExternalAuth* auth) {
+                                               AccessOperation operation, const ExternalAuth* auth,
+                                               const OwnerHandover* handover) {
     auto fields = binding_fields(binding);
     fields.emplace_back("sharing", ACCESS_SHARING);
     fields.emplace_back("op", access_operation_text(operation));
     if (auth) {
         fields.emplace_back("auth", encode_external_auth(*auth));
+    }
+    if (handover) {
+        fields.emplace_back("handover", credentials::to_json(*handover));
     }
     const auto wire = core::serialize_json(Json{std::move(fields)});
     return {wire.begin(), wire.end()};
@@ -219,7 +242,7 @@ std::optional<ExternalAuth> export_owner(core::RuntimePort& runtime, core::Execu
     const auto* sharing_mode = text(&normalized, "sharing");
     const auto* operation = text(&normalized, "op");
     if (!sharing_mode || *sharing_mode != ACCESS_SHARING || !operation || *operation != "import" ||
-        export_binding(*normalized.as_object()) != binding) {
+        !valid_export_handover(normalized) || export_binding(*normalized.as_object()) != binding) {
         return std::nullopt;
     }
     auto auth = decode_external_auth(normalized.get("auth"));

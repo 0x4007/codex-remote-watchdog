@@ -253,3 +253,96 @@ TEST_CASE("timestamps, usage and version preserve their Rust boundaries") {
     CHECK_FALSE(parse_version_token("no version, 1.2"));
     CHECK(sha256_hex("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
 }
+
+namespace {
+
+std::vector<std::uint8_t> golden(std::string_view name) {
+    const auto repo = fs::path(WATCHDOG_BASELINE_PATH).parent_path().parent_path();
+    auto bytes = read_regular_bytes(repo / "cpp/tests/fixtures/handover" / name);
+    REQUIRE(bytes);
+    return std::move(*bytes);
+}
+
+Json golden_handover() {
+    const auto json = parse_json(text(golden("import-handover.json")));
+    REQUIRE(json);
+    return *json;
+}
+
+Result<AccessEnvelope, AccessError> parse_import(const Json& value) {
+    return parse_access_only_request(bytes(serialize_json(value)), AccessOperation::import_profile);
+}
+
+}  // namespace
+
+TEST_CASE("handover_wire_matches_rust_serde_fixtures") {
+    // serde_json::to_vec on the Rust AccessEnvelope at 992fd0456a2c7e9e1d64d0fd4df258eb52c0f8b1.
+    const std::array fixtures{
+        std::pair{"import-handover.json", AccessOperation::import_profile},
+        std::pair{"import-no-handover.json", AccessOperation::import_profile},
+        std::pair{"export-no-handover.json", AccessOperation::export_profile},
+    };
+    for (const auto& [name, operation] : fixtures) {
+        CAPTURE(name);
+        const auto expected = golden(name);
+        const auto decoded = parse_access_only_request(expected, operation);
+        REQUIRE(decoded);
+        CHECK(serialize_json(to_json(*decoded)) == text(expected));
+        CHECK(decoded->auth.has_value() == (operation == AccessOperation::import_profile));
+        if (std::string_view(name) == "import-handover.json") {
+            const OwnerHandover witness{AccessOwnerHost::pi, SharedProfile::primary, std::string(64, '4')};
+            REQUIRE(decoded->handover);
+            CHECK(*decoded->handover == witness);
+            CHECK(decoded->binding.extra.size() == 2);
+            REQUIRE(decoded->auth);
+            CHECK(decoded->auth->last_refresh == "2027-01-15T07:00:00.000Z");
+        } else {
+            CHECK_FALSE(decoded->handover);
+            if (decoded->auth) {
+                CHECK_FALSE(decoded->auth->last_refresh);
+            }
+        }
+        if (decoded->auth) {
+            CHECK(valid_access_envelope(*decoded, NOW));
+            CHECK(sha256_hex(auth_bytes(*decoded->auth)) == decoded->binding.leaf_sha256);
+        }
+    }
+}
+
+TEST_CASE("handover_wire_rejects_invalid_and_duplicate_witness_fields") {
+    for (const auto& [field, value] : std::array{
+             std::pair{"previousOwnerHost", std::string("other")},
+             std::pair{"previousOwnerProfile", std::string("pavlovcik")},
+             std::pair{"previousSha256", std::string(63, 'a')},
+             std::pair{"previousSha256", std::string(64, 'A')},
+             std::pair{"previousSha256", std::string(64, 'g')},
+         }) {
+        CAPTURE(field);
+        auto malformed = golden_handover();
+        *malformed.get("handover")->get(field) = value;
+        CHECK_FALSE(parse_import(malformed));
+    }
+
+    auto duplicate = golden_handover();
+    duplicate.get("handover")->as_object()->emplace_back("previousOwnerHost", "mac");
+    CHECK_FALSE(parse_import(duplicate));
+    auto duplicate_outer = golden_handover();
+    duplicate_outer.as_object()->emplace_back("handover", nullptr);
+    CHECK_FALSE(parse_import(duplicate_outer));
+}
+
+TEST_CASE("handover_wire_canonicalizes_null_and_ignores_unknown_witness_fields") {
+    const auto expected = golden("import-handover.json");
+    auto extended = golden_handover();
+    extended.get("handover")->as_object()->emplace_back("unused", "fixture");
+    const auto decoded = parse_import(extended);
+    REQUIRE(decoded);
+    CHECK(serialize_json(to_json(*decoded)) == text(expected));
+
+    auto absent = golden_handover();
+    *absent.get("handover") = Json{};
+    const auto decoded_absent = parse_import(absent);
+    REQUIRE(decoded_absent);
+    CHECK_FALSE(decoded_absent->handover);
+    CHECK_FALSE(to_json(*decoded_absent).get("handover"));
+}

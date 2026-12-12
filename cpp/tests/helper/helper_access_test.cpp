@@ -1,12 +1,17 @@
 #include "access_fixture.hpp"
 
 #include <doctest.h>
+#include <array>
 
 namespace watchdog::helper::test {
 namespace {
 namespace fs = std::filesystem;
 using core::HelperInvocation;
 using core::Verb;
+using credentials::AccessOwnerHost;
+using credentials::OwnerHandover;
+using credentials::SharedProfile;
+constexpr auto pi = core::ExecutionTarget::local_pi();
 
 core::HelperEnvelope call(const fs::path& home, Verb verb, AccessRuntime& runtime) {
     return run(home, *HelperInvocation::make(verb), runtime);
@@ -17,9 +22,54 @@ core::HelperEnvelope adopt(const fs::path& home, const BoundLeaf& bound, AccessR
 }
 
 void check_no_effects(const AccessRuntime& runtime) {
+    CHECK(runtime.network_calls == 0);
     CHECK(runtime.usage_calls == 0);
     CHECK(runtime.rpc_calls == 0);
     CHECK(runtime.fixed_calls == 0);
+}
+
+struct SnapshotEntry {
+    fs::path name;
+    ino_t inode;
+    mode_t mode;
+    fs::file_time_type modified;
+    std::optional<std::string> content;
+    bool operator==(const SnapshotEntry&) const = default;
+};
+
+std::vector<SnapshotEntry> snapshot(const fs::path& home) {
+    std::vector<SnapshotEntry> entries;
+    for (const auto& entry : fs::recursive_directory_iterator(home)) {
+        struct stat metadata{};
+        REQUIRE(::lstat(entry.path().c_str(), &metadata) == 0);
+        entries.push_back({entry.path().lexically_relative(home), metadata.st_ino, metadata.st_mode,
+            entry.last_write_time(), entry.is_regular_file() ? std::optional{read_fixture(entry.path())}
+                                                             : std::nullopt});
+    }
+    std::ranges::sort(entries, {}, &SnapshotEntry::name);
+    return entries;
+}
+
+BoundLeaf export_leaf() {
+    const TempHome donor("wd-handover-donor-");
+    auto bound = bound_leaf();
+    store_native(donor.path(), bound.source);
+    const auto before = snapshot(donor.path());
+    auto request = bound.envelope;
+    request.op = credentials::AccessOperation::export_profile;
+    request.auth.reset();
+    AccessRuntime runtime;
+    const auto invocation = *HelperInvocation::make(Verb::export_profile, id("primary"));
+    const auto result = run(donor.path(), invocation, runtime, wire(request));
+    REQUIRE(result.ok == true);
+    CHECK(runtime.usage_calls == 1);
+    CHECK(snapshot(donor.path()) == before);
+    const auto reply = bytes(core::serialize_json(field(result.fields, "access")));
+    const auto decoded = credentials::parse_access_only_request(reply, credentials::AccessOperation::import_profile);
+    REQUIRE(decoded);
+    CHECK(*decoded == bound.envelope);
+    bound.envelope = *decoded;
+    return bound;
 }
 
 TEST_CASE("access_only_import_promotes_0600_leaf_and_never_the_refresh_token") {
@@ -90,6 +140,187 @@ TEST_CASE("export_projects_only_the_live_leaf_and_import_request") {
     const auto promoted = run(consumer.path(), invocation, runtime, bytes(text));
     REQUIRE(promoted.ok == true);
     CHECK(bool(bytes(read_fixture(consumer.path() / ".codex/auth.json")) == bound.leaf));
+}
+
+TEST_CASE("owner_handover_demotes_the_failed_native_generation_to_the_working_leaf") {
+    auto bound = export_leaf();
+    const TempHome destination("wd-handover-native-");
+    const auto previous = native_store(ACCESS_NOW + 1'800'000);
+    store_native(destination.path(), previous);
+    const auto previous_sha = credentials::sha256_hex(previous);
+    bound.envelope.handover = OwnerHandover{AccessOwnerHost::pi, SharedProfile::primary, previous_sha};
+    AccessRuntime runtime;
+    const auto result = import_leaf(destination.path(), bound, runtime, previous_sha, pi);
+    REQUIRE(result.ok == true);
+    CHECK(runtime.usage_calls == 1);
+    CHECK(runtime.usage_candidate == bound.envelope);
+    CHECK(runtime.socket_calls == 0);
+    CHECK(runtime.rpc_calls == 0);
+    CHECK(runtime.fixed_calls == 0);
+
+    const auto path = core::profile_path(destination.path(), id("primary"));
+    const auto stored = read_fixture(path);
+    CHECK(bool(bytes(stored) == bound.leaf));
+    const auto auth = parse(stored);
+    CHECK(field(auth, "auth_mode") == core::Json("chatgptAuthTokens"));
+    CHECK(bool(field(field(auth, "tokens"), "refresh_token") == core::Json("")));
+    CHECK(fs::status(path).permissions() == (fs::perms::owner_read | fs::perms::owner_write));
+    for (const bool pending : {false, true}) {
+        CHECK(credentials::read_access_binding(destination.path(), id("primary"), pending)
+              == bound.envelope.binding);
+    }
+    const auto& promotion = field(result.fields, "result");
+    CHECK(field(promotion, "previousSha256") == core::Json(previous_sha));
+    const auto* backup = field(promotion, "backup").as_string();
+    REQUIRE(backup);
+    CHECK(read_fixture(*backup) == previous);
+
+    const auto promoted = snapshot(destination.path());
+    AccessRuntime retry;
+    const auto replay = import_leaf(destination.path(), bound, retry, previous_sha, pi);
+    CHECK(replay.ok == false);
+    CHECK(field(field(replay.fields, "result"), "code") == core::Json("cas_mismatch"));
+    CHECK(snapshot(destination.path()) == promoted);
+}
+
+TEST_CASE("owner_handover_refuses_a_stale_generation_witness") {
+    auto bound = export_leaf();
+    const TempHome destination("wd-handover-stale-");
+    store_native(destination.path());
+    const auto before = snapshot(destination.path());
+    bound.envelope.handover = OwnerHandover{AccessOwnerHost::pi, SharedProfile::primary, std::string(64, '0')};
+    AccessRuntime runtime;
+    const auto result = import_leaf(destination.path(), bound, runtime, {}, pi);
+    CHECK(result.ok == false);
+    CHECK(result.detail == "owner handover precondition failed");
+    check_no_effects(runtime);
+    CHECK(runtime.socket_calls == 0);
+    CHECK(snapshot(destination.path()) == before);
+}
+
+TEST_CASE("handover_native_import_refuses_wrong_owner_and_other_identities") {
+    struct Refusal {
+        AccessOwnerHost previous_owner;
+        AccessOwnerHost donor;
+        std::string_view account;
+        std::string_view user;
+        std::string_view detail;
+    };
+    constexpr auto wrong_owner = "owner handover precondition failed";
+    constexpr auto wrong_identity = "destination identity is unknown or differs";
+    const std::array cases{
+        Refusal{AccessOwnerHost::mac, AccessOwnerHost::vps, "fabricated-account", "fabricated-user", wrong_owner},
+        Refusal{AccessOwnerHost::pi, AccessOwnerHost::pi, "fabricated-account", "fabricated-user", wrong_owner},
+        Refusal{AccessOwnerHost::pi, AccessOwnerHost::vps, "different-account", "fabricated-user", wrong_identity},
+        Refusal{AccessOwnerHost::pi, AccessOwnerHost::vps, "fabricated-account", "different-user", wrong_identity},
+    };
+    for (const auto& test : cases) {
+        const TempHome destination("wd-handover-refused-");
+        const auto store = native_store(ACCESS_NOW + 1'800'000, test.account, test.user);
+        store_native(destination.path(), store);
+        const auto before = snapshot(destination.path());
+        auto bound = bound_leaf(ACCESS_NOW + 3'600'000, test.donor);
+        const auto previous_sha = credentials::sha256_hex(store);
+        bound.envelope.handover = OwnerHandover{test.previous_owner, SharedProfile::primary, previous_sha};
+        AccessRuntime runtime;
+        const auto result = import_leaf(destination.path(), bound, runtime, previous_sha, pi);
+        CHECK(result.ok == false);
+        CHECK(result.detail == test.detail);
+        check_no_effects(runtime);
+        CHECK(runtime.socket_calls == 0);
+        CHECK(snapshot(destination.path()) == before);
+    }
+}
+
+TEST_CASE("handover_external_import_requires_the_recorded_owner_and_generation") {
+    const TempHome destination("wd-handover-external-");
+    file_backend(destination.path());
+    const auto previous = store_bound_adopt(destination.path());
+    const auto before = snapshot(destination.path());
+    const auto& previous_sha = previous.envelope.binding.leaf_sha256;
+    const auto mac = core::ExecutionTarget::remote(core::HostId::mac);
+    auto bound = bound_leaf(ACCESS_NOW + 7'200'000, AccessOwnerHost::pi);
+    for (const auto& bad : {OwnerHandover{AccessOwnerHost::mac, SharedProfile::primary, previous_sha},
+            OwnerHandover{AccessOwnerHost::vps, SharedProfile::primary, std::string(64, '0')}}) {
+        bound.envelope.handover = bad;
+        AccessRuntime runtime;
+        const auto result = import_leaf(destination.path(), bound, runtime, previous_sha, mac);
+        CHECK(result.ok == false);
+        CHECK(result.detail == "external destination owner is unproven or differs");
+        check_no_effects(runtime);
+        CHECK(runtime.socket_calls == 0);
+        CHECK(snapshot(destination.path()) == before);
+    }
+
+    bound.envelope.handover = OwnerHandover{AccessOwnerHost::vps, SharedProfile::primary, previous_sha};
+    AccessRuntime runtime;
+    const auto result = import_leaf(destination.path(), bound, runtime, previous_sha, mac);
+    REQUIRE(result.ok == true);
+    CHECK(runtime.usage_candidate == bound.envelope);
+    CHECK(credentials::read_access_binding(destination.path(), id("primary"), false) == bound.envelope.binding);
+    CHECK(bool(bytes(read_fixture(core::profile_path(destination.path(), id("primary")))) == bound.leaf));
+}
+
+TEST_CASE("handover_replay_after_external_generation_advances_preserves_the_new_leaf") {
+    const TempHome destination("wd-handover-replay-");
+    file_backend(destination.path());
+    const auto previous = store_bound_adopt(destination.path());
+    auto replacement = bound_leaf(ACCESS_NOW + 10'800'000, AccessOwnerHost::pi);
+    const auto& previous_sha = previous.envelope.binding.leaf_sha256;
+    replacement.envelope.handover = OwnerHandover{AccessOwnerHost::vps, SharedProfile::primary, previous_sha};
+
+    const auto renewed = bound_leaf(ACCESS_NOW + 7'200'000);
+    AccessRuntime renewal_runtime;
+    const auto renewal = import_leaf(destination.path(), renewed, renewal_runtime, previous_sha);
+    REQUIRE(renewal.ok == true);
+    const auto before = snapshot(destination.path());
+
+    AccessRuntime replay_runtime;
+    const auto result = import_leaf(destination.path(), replacement, replay_runtime,
+                                    renewed.envelope.binding.leaf_sha256);
+    CHECK(result.ok == false);
+    CHECK(result.detail == "external destination owner is unproven or differs");
+    check_no_effects(replay_runtime);
+    CHECK(replay_runtime.socket_calls == 0);
+    CHECK(snapshot(destination.path()) == before);
+}
+
+TEST_CASE("handover_with_an_expected_generation_cannot_create_a_missing_store") {
+    const TempHome destination("wd-handover-missing-");
+    file_backend(destination.path());
+    const auto before = snapshot(destination.path());
+    auto bound = bound_leaf();
+    const auto previous_sha = credentials::sha256_hex(bound.source);
+    bound.envelope.handover = OwnerHandover{AccessOwnerHost::pi, SharedProfile::primary, previous_sha};
+    AccessRuntime runtime;
+    const auto result = import_leaf(destination.path(), bound, runtime, previous_sha, pi);
+    CHECK(result.ok == false);
+    CHECK(field(field(result.fields, "result"), "code") == core::Json("cas_mismatch"));
+    CHECK(runtime.socket_calls == 1);
+    CHECK(snapshot(destination.path()) == before);
+}
+
+TEST_CASE("handover_is_refused_on_every_non_import_access_operation") {
+    const TempHome destination("wd-handover-op-");
+    store_native(destination.path());
+    const auto before = snapshot(destination.path());
+    const auto primary = id("primary");
+    auto bound = bound_leaf();
+    bound.envelope.handover = OwnerHandover{AccessOwnerHost::pi, SharedProfile::primary,
+                                            credentials::sha256_hex(bound.source)};
+    for (const auto& invocation : {*HelperInvocation::make(Verb::export_profile, primary),
+            *HelperInvocation::make(Verb::adopt), *HelperInvocation::make(Verb::gateway_pool_repair)}) {
+        auto request = bound.envelope;
+        request.op = *credentials::access_operation_for(invocation.verb());
+        if (request.op != credentials::AccessOperation::adopt) request.auth.reset();
+        AccessRuntime runtime;
+        const auto result = run(destination.path(), invocation, runtime, wire(request));
+        CHECK(result.ok == false);
+        CHECK(result.detail == credentials::LEGACY_CREDENTIAL_REFUSAL);
+        check_no_effects(runtime);
+        CHECK(runtime.socket_calls == 0);
+        CHECK(snapshot(destination.path()) == before);
+    }
 }
 
 TEST_CASE("all_helper_verbs_leave_the_unresolved_foundation_path") {

@@ -2,6 +2,7 @@
 
 #include "watchdog/core/protocol.hpp"
 #include "watchdog/core/verb.hpp"
+#include "watchdog/credentials/owner_handover.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -26,14 +27,10 @@ inline constexpr std::size_t MAX_ACCESS_REQUEST_BYTES = 256 * 1024;
 inline constexpr std::string_view LEGACY_CREDENTIAL_REFUSAL =
     "host-local authentication policy: credential transfer and adoption are disabled";
 
-enum class AccessOwnerHost { vps, mac, pi };
-enum class SharedProfile { primary };
 enum class AccessOperation { export_profile, import_profile, adopt, gateway_pool_repair };
 enum class AuthMode { chatgpt_auth_tokens };
 enum class CredentialMode { chatgpt, chatgpt_auth_tokens };
 
-[[nodiscard]] std::string_view as_str(AccessOwnerHost host) noexcept;
-[[nodiscard]] std::string_view as_str(SharedProfile profile) noexcept;
 [[nodiscard]] std::string_view as_str(AccessOperation operation) noexcept;
 [[nodiscard]] std::string_view as_str(CredentialMode mode) noexcept;
 [[nodiscard]] std::optional<SharedProfile> shared_profile(const core::ProfileId& profile) noexcept;
@@ -75,6 +72,7 @@ struct AccessEnvelope {
     std::string sharing;
     AccessOperation op;
     std::optional<ExternalAuth> auth;
+    std::optional<OwnerHandover> handover{};
     [[nodiscard]] bool has_valid_shape(AccessOperation expected) const noexcept;
     bool operator==(const AccessEnvelope&) const = default;
 };
@@ -126,7 +124,6 @@ using CredentialDispatch = std::variant<LegacyAllowed, AccessEnvelope, Credentia
 [[nodiscard]] std::string sha256_hex(std::string_view bytes);
 [[nodiscard]] std::string account_hash(std::string_view account_id);
 [[nodiscard]] std::string user_hash(std::string_view user_id);
-[[nodiscard]] bool is_lower_hex(std::string_view value, std::size_t length) noexcept;
 
 [[nodiscard]] std::pair<std::optional<std::string>, std::optional<std::string>>
 credential_tokens(Bytes bytes);

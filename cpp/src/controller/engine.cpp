@@ -7,7 +7,7 @@
 
 #include <algorithm>
 #include <array>
-#include <iterator>
+#include <utility>
 
 namespace watchdog::controller {
 namespace {
@@ -271,17 +271,22 @@ core::Result<CycleSummary, ControllerError> run_cycle(const state::StateStorePor
     }
     auto cache = loaded_cache ? std::move(*loaded_cache) : state::ValidationCache{};
     fill_validations(store, runtime, clock, cache, observations, log);
-    auto sharing = maintain_shared_access(state, observations, runtime, clock, log);
-    summary.shares_applied = sharing.applied;
-    summary.pool_failures = sharing.pool_failures;
     auto refresh = attempt_proactive_refresh(store, observations, state, runtime, clock, log);
     if (!refresh) return refresh.error();
+    auto sharing = maintain_shared_access(state, observations, *refresh, runtime, clock, log);
+    summary.shares_applied = sharing.applied;
+    summary.pool_failures = sharing.pool_failures;
     std::vector<CredentialFailure> failures;
     for (auto& failure : sharing.failures) {
         failures.push_back({failure.target, failure.profile, std::move(failure.account_id_hash),
                             std::move(failure.reason), CredentialFailureKind::sharing_unverified});
     }
-    failures.insert(failures.end(), std::make_move_iterator(refresh->begin()), std::make_move_iterator(refresh->end()));
+    for (auto& failure : *refresh) {
+        if (std::ranges::find(sharing.repaired, std::pair{failure.target, failure.profile}) ==
+            sharing.repaired.end()) {
+            failures.push_back(std::move(failure));
+        }
+    }
     report_host_local_credentials(runtime, clock, state, observations, std::move(failures), cooldown, log,
                                   summary.notifications_sent, summary.notifications_suppressed);
     auto auth = report_gateway_auth(runtime, clock, observations, cooldown, log,

@@ -17,6 +17,8 @@ using namespace credentials_fixture;
 
 namespace {
 
+constexpr auto destination_target = ExecutionTarget::local_pi();
+
 class CandidateRuntime final : public RuntimePort {
 public:
     Result<HelperRun, RuntimeError> run_helper(ExecutionTarget, const HelperRequest&,
@@ -126,7 +128,7 @@ TEST_CASE("the file backend requires valid TOML including Unicode string syntax"
         const std::string fragment = valid ? "name = \"\"\"short\\\n  café\"\"\"\n" : "è = 1\n";
         write(directory / "config.toml", "cli_auth_credentials_store = \"file\"\n" + fragment);
         CandidateRuntime runtime;
-        const auto result = import_shared_access(fixture.path, profile(), std::nullopt,
+        const auto result = import_shared_access(fixture.path, destination_target, profile(), std::nullopt,
                                                  candidate.binding.account_id_hash, candidate, runtime, NOW);
         REQUIRE(result.has_value() == valid);
         CHECK(runtime.validation_calls == (valid ? 1U : 0U));
@@ -150,7 +152,7 @@ TEST_CASE("a bound external consumer accepts a new leaf only from its establishe
     auto alternate = next;
     alternate.binding.owner_host = AccessOwnerHost::mac;
     CandidateRuntime runtime;
-    const auto refused = import_shared_access(fixture.path, id, original.binding.leaf_sha256,
+    const auto refused = import_shared_access(fixture.path, destination_target, id, original.binding.leaf_sha256,
         alternate.binding.account_id_hash, alternate, runtime, NOW);
     REQUIRE_FALSE(refused.has_value());
     CHECK(refused.error().detail == "external destination owner is unproven or differs");
@@ -158,7 +160,7 @@ TEST_CASE("a bound external consumer accepts a new leaf only from its establishe
     CHECK(file_text(auth_file) == text(old_leaf));
     CHECK_FALSE(fs::exists(state_root(fixture.path) / "access-primary.pending.json"));
 
-    const auto result = import_shared_access(fixture.path, id, original.binding.leaf_sha256,
+    const auto result = import_shared_access(fixture.path, destination_target, id, original.binding.leaf_sha256,
         next.binding.account_id_hash, next, runtime, NOW);
     REQUIRE(result.has_value());
     CHECK(result->ok);
@@ -196,7 +198,7 @@ TEST_CASE("concurrent imports preserve a single winning generation and owner bin
     const auto run = [&](const AccessEnvelope& request, std::promise<void>& validated) {
         CandidateRuntime runtime;
         runtime.validated = &validated;
-        return import_shared_access(fixture.path, id, {}, request.binding.account_id_hash,
+        return import_shared_access(fixture.path, destination_target, id, {}, request.binding.account_id_hash,
                                     request, runtime, NOW);
     };
     std::promise<void> first_validated;
@@ -243,7 +245,7 @@ TEST_CASE("import rechecks the established owner after candidate validation") {
         REQUIRE(write_access_binding(fixture.path, id, alternate, false));
     };
     const auto request = binding_for(native_store(NOW + 7'200'000));
-    const auto result = import_shared_access(fixture.path, id, original.binding.leaf_sha256,
+    const auto result = import_shared_access(fixture.path, destination_target, id, original.binding.leaf_sha256,
         request.binding.account_id_hash, request, runtime, NOW);
     REQUIRE_FALSE(result.has_value());
     CHECK(result.error().detail == "external destination owner is unproven or differs");
@@ -264,7 +266,7 @@ TEST_CASE("a missing primary requires an admissible registry directory and match
     const auto request = binding_for(native_store(NOW + 3'600'000));
     CandidateRuntime runtime;
 
-    const auto retired = import_shared_access(fixture.path, id, {}, request.binding.account_id_hash,
+    const auto retired = import_shared_access(fixture.path, destination_target, id, {}, request.binding.account_id_hash,
                                                request, runtime, NOW);
     REQUIRE_FALSE(retired.has_value());
     CHECK(runtime.validation_calls == 0);
@@ -272,7 +274,7 @@ TEST_CASE("a missing primary requires an admissible registry directory and match
     CHECK_FALSE(fs::exists(profile_path(fixture.path, id)));
 
     fs::remove(marker);
-    const auto result = import_shared_access(fixture.path, id, {}, request.binding.account_id_hash,
+    const auto result = import_shared_access(fixture.path, destination_target, id, {}, request.binding.account_id_hash,
                                               request, runtime, NOW);
     REQUIRE(result);
     CHECK(result->ok);

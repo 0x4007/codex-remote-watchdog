@@ -307,4 +307,45 @@ TEST_CASE("expired_access_clears_only_after_the_same_generation_is_read_back") {
     }
 }
 
+TEST_CASE("successful_refresh_of_unexpired_access_reinspects_before_sharing") {
+    for (const bool advanced : {false, true}) {
+        const auto id = core::ProfileId::parse("primary").value();
+        const auto profiles = [&](std::string_view generation, std::int64_t last) {
+            return Json{JsonArray{profile("primary", true, "chatgpt", generation, account,
+                user_hash, {}, now + day, last)}};
+        };
+        auto owner = failed_observation(pi, core::ProbeStatus::ok);
+        const auto original = profiles(sha, now - 6 * day);
+        owner.profiles = parse_profiles(&original);
+        owner.credential_policy = "host-local";
+        owner.validations.emplace(id, ValidationVerdict{ValidationClass::valid, 200, {}});
+        Observations observations{{pi, std::move(owner)}};
+        auto watchdog = pinned_state(now, account);
+        FakeState store{watchdog};
+        FakeRuntime runtime;
+        runtime.push(pi, "refresh-profile", envelope_run("refresh-profile", true,
+            JsonObject{{"result", advanced ? "rotated" : "fresh"}, {"mode", "daemon"}}));
+        const auto readback = advanced ? profiles(sibling_sha, now) : original;
+        runtime.push(pi, "inspect", envelope_run("inspect", true, JsonObject{{"profiles", readback}}));
+        if (advanced) {
+            runtime.push(pi, "validate", envelope_run("validate", true, JsonObject{
+                {"result", validation("primary", "valid", 200)}}));
+            runtime.push(pi, "inspect", envelope_run("inspect", true, JsonObject{{"profiles", readback}}));
+        }
+
+        CycleLog log;
+        const auto failures = attempt_proactive_refresh(store, observations, watchdog, runtime, FakeClock{now}, log);
+        REQUIRE(failures);
+        CHECK(failures->empty());
+        CHECK(store.snapshot().refresh_attempts.at("pi:primary") == now);
+        CHECK(runtime.helper_calls("refresh-profile").size() == 1);
+        CHECK(runtime.helper_calls("inspect").size() == (advanced ? 2U : 1U));
+        CHECK(runtime.helper_calls("validate").size() == (advanced ? 1U : 0U));
+        const auto* current = observations.at(pi).profile(id);
+        REQUIRE(current);
+        CHECK(current->sha256 == (advanced ? sibling_sha : sha));
+        CHECK(current->last_refresh_ms == (advanced ? now : now - 6 * day));
+    }
+}
+
 }  // namespace watchdog::controller::test

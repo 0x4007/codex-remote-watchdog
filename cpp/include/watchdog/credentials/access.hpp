@@ -57,11 +57,11 @@ struct AdoptResult {
     const accounts::Profile& profile, const AccessEnvelope& request,
     core::RuntimePort& runtime, std::int64_t now_ms);
 [[nodiscard]] SharedAccessResult<ImportResult> import_shared_access(
-    const std::filesystem::path& home, const core::ProfileId& profile,
+    const std::filesystem::path& home, core::ExecutionTarget target, const core::ProfileId& profile,
     std::optional<std::string_view> expected_sha, std::string_view expected_account_hash,
     const AccessEnvelope& envelope, core::RuntimePort& runtime, std::int64_t now_ms);
 [[nodiscard]] SharedAccessResult<ImportResult> import_shared_access(
-    const std::filesystem::path& home, const accounts::Profile& profile,
+    const std::filesystem::path& home, core::ExecutionTarget target, const accounts::Profile& profile,
     std::optional<std::string_view> expected_sha, std::string_view expected_account_hash,
     const AccessEnvelope& envelope, core::RuntimePort& runtime, std::int64_t now_ms);
 [[nodiscard]] SharedAccessResult<AdoptResult> adopt_shared_access(
