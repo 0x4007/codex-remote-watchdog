@@ -10,6 +10,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -28,16 +29,21 @@ int finish_output() {
     return std::cout.flush() ? 0 : fail("stdout write failed");
 }
 
-std::optional<std::string> argument_error(Arguments args,
-                                          std::initializer_list<std::string_view> names) {
+std::optional<std::string> missing_argument(Arguments args,
+                                            std::initializer_list<std::string_view> names) {
     if (args.size() < names.size()) {
         const auto name = *(names.begin() + args.size());
         return name == "target" ? "invalid target" : "missing " + std::string(name);
     }
+    return std::nullopt;
+}
+
+std::optional<std::string> argument_error(Arguments args,
+                                          std::initializer_list<std::string_view> names) {
     if (args.size() > names.size()) {
         return "unexpected argument";
     }
-    return std::nullopt;
+    return missing_argument(args, names);
 }
 
 int print_json(const core::Json& value) {
@@ -88,6 +94,20 @@ int manifest(Arguments args) {
     return print_json(built);
 }
 
+core::Result<core::ReleasePin, std::string_view> parse_pin(std::string_view sha,
+                                                          std::string_view policy_sha256,
+                                                          std::string_view target_name) {
+    const auto target = core::parse_native_target(target_name);
+    if (!target) {
+        return std::string_view("invalid target");
+    }
+    auto pin = core::ReleasePin::make(sha, policy_sha256, *target);
+    if (!pin) {
+        return core::error_message(pin.error().kind);
+    }
+    return std::move(*pin);
+}
+
 int verify(Arguments args) {
     if (const auto error = argument_error(args, {"home", "sha", "policy-sha256", "target"})) {
         return fail(*error);
@@ -95,19 +115,55 @@ int verify(Arguments args) {
     if (args[0].empty()) {
         return fail("missing home");
     }
-    const auto target = core::parse_native_target(args[3]);
-    if (!target) {
-        return fail("invalid target");
-    }
-    const auto pin = core::ReleasePin::make(args[1], args[2], *target);
+    const auto pin = parse_pin(args[1], args[2], args[3]);
     if (!pin) {
-        return fail(core::error_message(pin.error().kind));
+        return fail(pin.error());
     }
     const auto verified = platform::verify_release(std::filesystem::path(args[0]), *pin);
     if (!verified) {
         return fail(platform::error_message(verified.error()));
     }
     return print_json(platform::to_json(verified->manifest));
+}
+
+std::optional<std::filesystem::path> optional_path(std::string_view value) {
+    if (value == "-" || value == "none") {
+        return std::nullopt;
+    }
+    return std::filesystem::path(value);
+}
+
+int print_path(const core::Result<std::filesystem::path, platform::ReleaseError>& result) {
+    if (!result) {
+        return fail(platform::error_message(result.error()));
+    }
+    std::cout << result->native() << '\n';
+    return finish_output();
+}
+
+int select(Arguments args) {
+    // The Rust selector consumes its positional operands and leaves trailing ones unread.
+    if (const auto error = missing_argument(args, {"home", "sha", "policy-sha256", "target"})) {
+        return fail(*error);
+    }
+    const auto pin = parse_pin(args[1], args[2], args[3]);
+    if (!pin) {
+        return fail(pin.error());
+    }
+    if (args.size() < 6) {
+        return fail("missing policy-sha256");
+    }
+    return print_path(platform::select_release(std::filesystem::path(args[0]), *pin,
+                                               optional_path(args[4]), args[5]));
+}
+
+int rollback(Arguments args) {
+    if (args.empty()) {
+        return fail("missing home");
+    }
+    const auto expected = optional_path(args.size() > 1 ? args[1] : "-");
+    const auto policy = args.size() > 2 ? std::optional{args[2]} : std::nullopt;
+    return print_path(platform::rollback_release(std::filesystem::path(args[0]), expected, policy));
 }
 
 int inspect_abi(Arguments args) {
@@ -147,12 +203,11 @@ int run(Arguments args) {
         args = args.subspan(1);
         if (command == "manifest") return manifest(args);
         if (command == "verify") return verify(args);
+        if (command == "select") return select(args);
+        if (command == "rollback") return rollback(args);
         if (command == "abi") return inspect_abi(args);
         if (command == "bundle-manifest") return bundle_command(args, true);
         if (command == "bundle-verify") return bundle_command(args, false);
-        if (command == "select" || command == "rollback") {
-            return fail("release selector operations are unavailable in this build");
-        }
         if (command == "resource") {
             if (const auto error = argument_error(args, {})) {
                 return fail(*error);
@@ -161,7 +216,7 @@ int run(Arguments args) {
             return finish_output();
         }
     }
-    return fail("usage: manifest|verify|abi|resource|bundle-manifest|bundle-verify");
+    return fail("usage: manifest|verify|select|rollback|abi|resource|bundle-manifest|bundle-verify");
 }
 
 }  // namespace
