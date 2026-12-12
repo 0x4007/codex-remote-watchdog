@@ -165,6 +165,100 @@ bool enter_worker_filter() {
 #endif
 }
 
+#ifdef __APPLE__
+// Keep resolved Seatbelt parameters at the admitted direct paths even if a
+// directory is exchanged for a symlink between discovery and planning.
+bool snapshot_roots_match(const WorkerGrant& grant, const fs::path& canonical_home) {
+    for (const auto* roots : {&grant.read_roots(), &grant.write_roots()}) {
+        for (const auto& root : *roots) {
+            std::error_code error;
+            const auto resolved = fs::weakly_canonical(root, error);
+            if (error || resolved != canonical_home / root.lexically_relative(grant.home())) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+std::optional<std::string> read_seatbelt_profile(const fs::path& path) {
+    constexpr std::size_t limit = 16 * 1024;
+    const io::UniqueFd file(::open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK));
+    struct stat info{};
+    if (!file || ::fstat(file.get(), &info) != 0 || !S_ISREG(info.st_mode) ||
+        info.st_size <= 0 || info.st_size > static_cast<off_t>(limit)) {
+        return std::nullopt;
+    }
+    std::string bytes(static_cast<std::size_t>(info.st_size) + 1, '\0');
+    std::size_t total = 0;
+    while (total < bytes.size()) {
+        const auto count = ::read(file.get(), bytes.data() + total, bytes.size() - total);
+        if (count < 0 && errno == EINTR) continue;
+        if (count < 0) return std::nullopt;
+        if (count == 0) break;
+        total += static_cast<std::size_t>(count);
+    }
+    if (total != static_cast<std::size_t>(info.st_size)) return std::nullopt;
+    bytes.resize(total);
+    return bytes.find('\0') == bytes.npos ? std::optional{std::move(bytes)} : std::nullopt;
+}
+
+bool apply_snapshot_paths(macos::SeatbeltPlan& plan, const WorkerGrant& grant, const fs::path& home) {
+    std::error_code error;
+    const auto empty = fs::canonical("/var/empty", error);
+    if (error || plan.args.size() < 3 || plan.args[0] != "-f" || plan.args[1] != plan.profile) {
+        return false;
+    }
+    // The base planner canonicalizes existing paths. Check the actual argv
+    // before launch as well as the filesystem before creating any state root.
+    for (const std::string_view param : plan.args) {
+        const bool read = param.starts_with("READ_");
+        if (!read && !param.starts_with("WRITE_")) continue;
+        const auto equals = param.find('=');
+        if (equals == param.npos) return false;
+        const fs::path path(param.substr(equals + 1));
+        if (path == empty) continue;
+        const auto& roots = read ? grant.read_roots() : grant.write_roots();
+        if (std::ranges::none_of(roots, [&](const fs::path& root) {
+                return path == root || path == home / root.lexically_relative(grant.home());
+            })) {
+            return false;
+        }
+    }
+
+    const auto& selected = grant.invocation()->profile();
+    const std::string_view secondary = selected && selected->value() != "primary"
+        ? std::string_view(selected->value()) : "pavlovcik";
+    std::vector<std::string> params;
+    std::string read_rules;
+    for (const auto& profile : grant.account_snapshot()->profiles()) {
+        if (profile.id.value() == "primary" || profile.id.value() == secondary) continue;
+        if (std::ranges::find(grant.write_roots(), profile.config_home) != grant.write_roots().end()) {
+            return false;
+        }
+        if (std::ranges::find(grant.read_roots(), profile.config_home) == grant.read_roots().end()) continue;
+        const auto key = "READ_ACCOUNT_" + std::to_string(params.size() / 2);
+        params.emplace_back("-D");
+        params.push_back(key + "=" + (home / profile.config_home.filename()).string());
+        read_rules += "\n  (subpath (param \"" + key + "\"))";
+    }
+    if (params.empty()) return true;
+    // Extend only the secondary read filter in the verified read-only policy.
+    // All account data stays in -D arguments, never in Seatbelt source.
+    if (plan.profile.filename() != macos::PROFILE_READ) return false;
+    auto policy = read_seatbelt_profile(plan.profile);
+    constexpr std::string_view slot = "(subpath (param \"READ_PAVLOVCIK\"))";
+    if (!policy) return false;
+    const auto pos = policy->find(slot);
+    if (pos == policy->npos || pos != policy->rfind(slot)) return false;
+    policy->insert(pos + slot.size(), read_rules);
+    plan.args[0] = "-p";
+    plan.args[1] = std::move(*policy);
+    plan.args.insert(std::prev(plan.args.end()), params.begin(), params.end());
+    return true;
+}
+#endif
+
 }  // namespace
 
 WorkerLaunch::WorkerLaunch(ProcessSpec spec, FdChannel parent, io::UniqueFd child, std::string nonce)
@@ -185,6 +279,20 @@ core::Result<WorkerLaunch, PlatformError> prepare(
     if (grant.target().native_target() != local_platform()) {
         return PlatformError{PlatformErrorKind::mixed_release_target};
     }
+    if (grant.missing_account_snapshot()) {
+        return unresolved;
+    }
+#ifdef __APPLE__
+    fs::path canonical_home;
+    if (grant.account_snapshot()) {
+        struct stat info{};
+        if (::lstat(grant.home().c_str(), &info) != 0 || !S_ISDIR(info.st_mode) ||
+            info.st_uid != ::geteuid() || (info.st_mode & 0022) != 0) return unresolved;
+        std::error_code error;
+        canonical_home = fs::canonical(grant.home(), error);
+        if (error || !snapshot_roots_match(grant, canonical_home)) return unresolved;
+    }
+#endif
     if (const auto ensured = ensure_state_write_root(grant); !ensured) {
         return ensured.error();
     }
@@ -194,6 +302,9 @@ core::Result<WorkerLaunch, PlatformError> prepare(
     }
 #ifdef __APPLE__
     auto plan = macos::plan(grant, worker, release_root, policy_root);
+    if (plan && grant.account_snapshot() && !apply_snapshot_paths(*plan, grant, canonical_home)) {
+        return unresolved;
+    }
 #else
     (void)release_root;
     (void)policy_root;
@@ -218,6 +329,9 @@ core::Result<WorkerLaunch, PlatformError> prepare(
             {"LANG", "C"}, {"RUST_BACKTRACE", "0"}, {std::string(WORKER_MARKER_ENV), "1"},
             {std::string(WORKER_NONCE_ENV), *nonce}},
     };
+    if (grant.account_snapshot()) {
+        spec.env->emplace(ACCOUNT_SNAPSHOT_ENV, grant.account_snapshot()->encode());
+    }
     auto pair = FdChannel::broker_pair();
     if (!pair) {
         return unresolved;

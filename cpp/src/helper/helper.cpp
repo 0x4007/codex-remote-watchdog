@@ -29,7 +29,14 @@ HelperScope::HelperScope(core::ExecutionTarget target_arg, fs::path home_arg,
         core::HelperInvocation invocation_arg, std::vector<accounts::Profile> profiles_arg,
         std::vector<core::VerbNeed> allowed)
     : target(target_arg), home(std::move(home_arg)), invocation(std::move(invocation_arg)),
-      profiles(std::move(profiles_arg)), allowed_(std::move(allowed)) {}
+      profiles(std::move(profiles_arg)), allowed_(std::move(allowed)) {
+    // The canonical Rust profile comes first. Legacy aliases keep registry order.
+    std::ranges::sort(profiles, {}, [](const accounts::Profile& profile) {
+        const std::string_view name = profile.id.value();
+        const bool canonical_primary = name == "primary" && profile.config_home.filename() == ".codex";
+        return std::pair{!canonical_primary, name};
+    });
+}
 
 HelperScope HelperScope::from_context(const HelperContext& context) {
     std::set<core::VerbNeed> allowed;

@@ -19,6 +19,7 @@ namespace {
 
 namespace fs = std::filesystem;
 using watchdog::accounts::AccountRegistry;
+using watchdog::accounts::AccountSnapshot;
 using watchdog::accounts::Diagnostic;
 using watchdog::accounts::DiagnosticKind;
 using watchdog::accounts::Profile;
@@ -400,4 +401,214 @@ TEST_CASE("callers can supply roots reached through a symlink in trusted ancestr
     REQUIRE(result.profiles.size() == 1);
     CHECK(result.diagnostics.empty());
     check_profile(result.profiles[0], "primary", alias / "home" / ".codex", true);
+}
+
+TEST_CASE("account snapshot uses the Rust profile order and paths with two profiles") {
+    const Fixture fixture;
+    fixture.account(".codex-pavlovcik");
+    fixture.account(".codex");
+    const auto discovered = AccountRegistry::discover_for_snapshot(fixture.home, fixture.state);
+    const auto snapshot = AccountSnapshot::from_discovery(fixture.home, discovered);
+    REQUIRE(snapshot.has_value());
+    REQUIRE(snapshot->profiles().size() == 2);
+    check_profile(snapshot->profiles()[0], "primary", fixture.home / ".codex");
+    check_profile(snapshot->profiles()[1], "pavlovcik", fixture.home / ".codex-pavlovcik");
+    CHECK(snapshot->encode() == "v1\n0 primary\n0 pavlovcik\nend\n");
+
+    // The worker can decode the admitted snapshot without re-opening the home.
+    fs::rename(fixture.home, fixture.root / "detached-home");
+    const auto decoded = AccountSnapshot::decode(fixture.home, snapshot->encode());
+    REQUIRE(decoded.has_value());
+    CHECK(*decoded == *snapshot);
+}
+
+TEST_CASE("account snapshot includes a newly discovered subscription and its silence marker") {
+    const Fixture fixture;
+    fixture.account(".codex");
+    fixture.account(".codex-pavlovcik");
+    const auto before = AccountSnapshot::from_discovery(
+        fixture.home, AccountRegistry::discover_for_snapshot(fixture.home, fixture.state));
+    REQUIRE(before.has_value());
+    REQUIRE(before->profiles().size() == 2);
+
+    fixture.account(".codex-team");
+    fixture.marker("silent-accounts", "team");
+    fixture.account(".codex-retired");
+    fixture.marker("retired-accounts", "retired");
+    // The retired subscription cannot participate even with an old home present.
+    // An invalid credential leaf would be diagnosed if that home were inspected.
+    fs::create_directories(fixture.home / ".codex-ubiquity" / "auth.json");
+    const auto discovered = AccountRegistry::discover_for_snapshot(fixture.home, fixture.state);
+    CHECK(discovered.diagnostics.empty());
+    const auto snapshot = AccountSnapshot::from_discovery(fixture.home, discovered);
+    REQUIRE(snapshot.has_value());
+    REQUIRE(snapshot->profiles().size() == 3);
+    check_profile(snapshot->profiles()[2], "team", fixture.home / ".codex-team", true);
+    CHECK(snapshot->encode() == "v1\n0 primary\n0 pavlovcik\n1 team\nend\n");
+    const auto decoded = AccountSnapshot::decode(fixture.home, snapshot->encode());
+    REQUIRE(decoded.has_value());
+    CHECK(*decoded == *snapshot);
+}
+
+TEST_CASE("account snapshot refuses missing, malformed, duplicated and escaping input") {
+    using namespace std::string_literals;
+    const Fixture fixture;
+    const std::string malformed[] = {
+        "", "v1\nend\n", "v1\n", "v2\n0 primary\nend\n", "v1\n0 primary\n",
+        "v1\n0 primary\nend\ntrailing", "v1\n0 primaryend\n", "v1\n0 primary\n\nend\n",
+        "v1\n2 primary\nend\n", "v1\n0 \nend\n", "v1\n0 team\r\nend\n",
+        "v1\n0 team\0escape\nend\n"s, "v1\n0 team\x7f\nend\n", "v1\n0 te\x01" "am\nend\n",
+        "v1\n0 team name\nend\n", "v1\n0 TEAM\nend\n", "v1\n0 .\nend\n", "v1\n0 ..\nend\n",
+        "v1\n0 ../outside\nend\n", "v1\n0 team/../other\nend\n", "v1\n0 /tmp/outside\nend\n",
+        "v1\n0 team\\outside\nend\n", "v1\n0 primary /etc\nend\n", "v1\n0 ubiquity\nend\n",
+        "v1\n0 primary\n1 primary\nend\n", "v1\n0 primary\n0 team\n1 team\nend\n",
+        "v1\n0 primary\n0 team\n0 primary\nend\n", "v1\n0 team\n0 primary\nend\n",
+        "v1\n0 " + std::string(33, 'a') + "\nend\n",
+    };
+    for (const auto& wire : malformed) {
+        CAPTURE(wire);
+        CHECK_FALSE(AccountSnapshot::decode(fixture.home, wire).has_value());
+    }
+
+    constexpr std::string_view valid_wire = "v1\n0 primary\nend\n";
+    CHECK_FALSE(AccountSnapshot::decode("relative-home", valid_wire).has_value());
+    CHECK_FALSE(AccountSnapshot::decode(fixture.home / ".." / "outside", valid_wire).has_value());
+    CHECK_FALSE(AccountSnapshot::decode(fixture.home / ".", valid_wire).has_value());
+    CHECK_FALSE(AccountSnapshot::decode(fixture.home.string() + "\0outside"s, valid_wire).has_value());
+}
+
+TEST_CASE("account snapshot limits the number of profiles and the encoded bytes") {
+    const Fixture fixture;
+    std::string too_many = "v1\n";
+    for (std::size_t index = 0; index < AccountSnapshot::max_profiles; ++index) {
+        const auto number = std::to_string(10 + index);
+        fixture.account(".codex-" + number + std::string(30, 'a'));
+        too_many += "0 " + number + "\n";
+    }
+    too_many += "0 z\nend\n";
+    REQUIRE(too_many.size() < AccountSnapshot::max_wire_bytes);
+    CHECK_FALSE(AccountSnapshot::decode(fixture.home, too_many).has_value());
+
+    const auto full = AccountRegistry::discover_for_snapshot(fixture.home, fixture.state);
+    const auto snapshot = AccountSnapshot::from_discovery(fixture.home, full);
+    REQUIRE(snapshot.has_value());
+    CHECK(snapshot->profiles().size() == AccountSnapshot::max_profiles);
+    const auto wire = snapshot->encode();
+    CHECK(wire.size() == AccountSnapshot::max_wire_bytes);
+    CHECK(AccountSnapshot::decode(fixture.home, wire) == snapshot);
+    CHECK_FALSE(AccountSnapshot::decode(fixture.home, wire + "x").has_value());
+
+    fixture.account(".codex-z");
+    const auto excessive = AccountRegistry::discover_for_snapshot(fixture.home, fixture.state);
+    CHECK_FALSE(excessive.complete);
+    CHECK_FALSE(AccountSnapshot::from_discovery(fixture.home, excessive).has_value());
+    const auto uncapped = AccountRegistry::discover(fixture.home, fixture.state);
+    REQUIRE(uncapped.complete);
+    CHECK(uncapped.profiles.size() == AccountSnapshot::max_profiles + 1);
+    CHECK_FALSE(AccountSnapshot::from_discovery(fixture.home, uncapped).has_value());
+}
+
+TEST_CASE("account snapshot requires complete discovery and withholds empty results") {
+    const Fixture fixture;
+    const auto empty = AccountRegistry::discover_for_snapshot(fixture.home, fixture.state);
+    CHECK(empty.complete);
+    REQUIRE(empty.profiles.empty());
+    CHECK_FALSE(AccountSnapshot::from_discovery(fixture.home, empty).has_value());
+
+    const auto unavailable = AccountRegistry::discover_for_snapshot(fixture.root / "missing", fixture.state);
+    CHECK_FALSE(unavailable.complete);
+    CHECK_FALSE(AccountSnapshot::from_discovery(fixture.home, unavailable).has_value());
+    CHECK_FALSE(AccountSnapshot::from_discovery(fixture.home, unavailable, true).has_value());
+
+    // Admission may explicitly supply the canonical home for a first import.
+    fs::create_directory(fixture.home / ".codex");
+    const auto absent = AccountRegistry::discover_for_snapshot(fixture.home, fixture.state);
+    const auto first_import = AccountSnapshot::from_discovery(fixture.home, absent, true);
+    REQUIRE(first_import.has_value());
+    REQUIRE(first_import->profiles().size() == 1);
+    check_profile(first_import->profiles()[0], "primary", fixture.home / ".codex");
+
+    fixture.account(".codex");
+    fs::create_directories(fixture.state);
+    fs::create_directory_symlink(fixture.root / "outside", fixture.state / "retired-accounts");
+    const auto uncertain = AccountRegistry::discover_for_snapshot(fixture.home, fixture.state);
+    CHECK_FALSE(uncertain.complete);
+    CHECK_FALSE(AccountSnapshot::from_discovery(fixture.home, uncertain).has_value());
+}
+
+TEST_CASE("first import checks fixed owned directories and the absent retirement marker") {
+    const Fixture fixture;
+    const auto& home = fixture.home;
+    const auto state = home / ".local/state/codex-remote-watchdog";
+    const auto allowed = [&] { return AccountSnapshot::primary_creation_allowed(home, state); };
+    CHECK_FALSE(allowed());
+    fs::create_directory(home / ".codex");
+    CHECK(allowed());
+    fs::create_directories(state / "retired-accounts");
+    CHECK(allowed());
+    write_fixture(state / "retired-accounts/primary");
+    CHECK_FALSE(allowed());
+    REQUIRE(fs::remove(state / "retired-accounts/primary"));
+    fs::create_symlink(fixture.root / "dangling", state / "retired-accounts/primary");
+    CHECK_FALSE(allowed());
+    REQUIRE(fs::remove(state / "retired-accounts/primary"));
+    fs::rename(home / ".local", fixture.root / "sibling");
+    fs::create_directory_symlink(fixture.root / "sibling", home / ".local");
+    CHECK_FALSE(allowed());
+    REQUIRE(fs::remove(home / ".local"));
+    REQUIRE(::chmod((home / ".codex").c_str(), 0777) == 0);
+    CHECK_FALSE(allowed());
+    CHECK_FALSE(AccountSnapshot::primary_creation_allowed(home, fixture.root));
+}
+
+TEST_CASE("account snapshot preserves the registry's conservative marker handling") {
+    const Fixture fixture;
+    fixture.account(".codex");
+    fixture.account(".codex-team");
+    fs::create_directories(fixture.state / "retired-accounts" / "team");
+    fs::create_directories(fixture.state / "silent-accounts" / "primary");
+
+    const auto discovered = AccountRegistry::discover_for_snapshot(fixture.home, fixture.state);
+    REQUIRE(discovered.diagnostics.size() == 2);
+    const auto snapshot = AccountSnapshot::from_discovery(fixture.home, discovered);
+    REQUIRE(snapshot.has_value());
+    REQUIRE(snapshot->profiles().size() == 1);
+    check_profile(snapshot->profiles()[0], "primary", fixture.home / ".codex", true);
+}
+
+TEST_CASE("account snapshot refuses discovered aliases, duplicate IDs and altered paths") {
+    const Fixture fixture;
+    fixture.account(".codex-primary");
+    const auto alias_only = AccountRegistry::discover_for_snapshot(fixture.home, fixture.state);
+    REQUIRE(alias_only.profiles.size() == 1);
+    CHECK_FALSE(AccountSnapshot::from_discovery(fixture.home, alias_only).has_value());
+
+    fixture.account(".codex");
+    const auto both = AccountRegistry::discover_for_snapshot(fixture.home, fixture.state);
+    REQUIRE(both.diagnostics.size() == 1);
+    CHECK_FALSE(AccountSnapshot::from_discovery(fixture.home, both).has_value());
+
+    fs::remove_all(fixture.home / ".codex-primary");
+    const auto canonical = AccountRegistry::discover_for_snapshot(fixture.home, fixture.state);
+    REQUIRE(AccountSnapshot::from_discovery(fixture.home, canonical).has_value());
+    CHECK_FALSE(AccountSnapshot::from_discovery(fixture.home, canonical, true).has_value());
+    auto duplicate = canonical;
+    duplicate.profiles.push_back(canonical.profiles.front());
+    CHECK_FALSE(AccountSnapshot::from_discovery(fixture.home, duplicate).has_value());
+    auto ambiguous = canonical;
+    ambiguous.diagnostics.push_back({DiagnosticKind::duplicate_id, fixture.home / ".codex-team", {}});
+    CHECK_FALSE(AccountSnapshot::from_discovery(fixture.home, ambiguous).has_value());
+
+    for (const auto member : {&Profile::config_home, &Profile::auth_path, &Profile::socket_path}) {
+        auto changed = canonical;
+        changed.profiles.front().*member = fixture.home / ".." / "outside";
+        CHECK_FALSE(AccountSnapshot::from_discovery(fixture.home, changed).has_value());
+    }
+
+    fixture.account(".codex-team");
+    fs::rename(fixture.home / ".codex", fixture.root / "outside");
+    fs::create_directory_symlink(fixture.root / "outside", fixture.home / ".codex");
+    const auto unsafe = AccountRegistry::discover_for_snapshot(fixture.home, fixture.state);
+    REQUIRE(unsafe.profiles.size() == 1);
+    CHECK_FALSE(AccountSnapshot::from_discovery(fixture.home, unsafe).has_value());
 }

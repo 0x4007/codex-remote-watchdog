@@ -32,7 +32,12 @@ JsonArray profile_summaries(const HelperScope& scope) {
     JsonArray profiles;
     profiles.reserve(scope.profiles.size());
     for (const auto& profile : scope.profiles) {
-        profiles.push_back(credentials::to_json(credentials::inspect_profile(scope.home, profile)));
+        auto summary = credentials::to_json(credentials::inspect_profile(scope.home, profile));
+        // Omit the field when no marker applies so the controller keeps its legacy default.
+        if (profile.silent) {
+            core::set(*summary.as_object(), "silent", true);
+        }
+        profiles.push_back(std::move(summary));
     }
     return profiles;
 }

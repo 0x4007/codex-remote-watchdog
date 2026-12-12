@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <chrono>
 #include <future>
 #include <iterator>
@@ -22,6 +23,7 @@ namespace watchdog::platform {
 
 struct LaunchTestAccess {
     static const core::ProcessSpec& spec(const WorkerLaunch& launch) { return launch.spec_; }
+    static core::ProcessSpec& spec(WorkerLaunch& launch) { return launch.spec_; }
     static void deadline(WorkerLaunch& launch, std::chrono::milliseconds timeout) {
         launch.spec_.timeout = timeout;
     }
@@ -111,6 +113,44 @@ WorkerGrant helper_grant(const Fixture& fixture, Verb verb) {
     const auto invocation = HelperInvocation::make(verb).value();
     return PlatformTestAccess::grant(fixture.home, fixture_target, PlatformRole::helper, invocation,
                                      {fixture.home}, {});
+}
+
+TEST_CASE("Mac worker context refuses invalid account snapshots before dispatch") {
+    const auto target = ExecutionTarget::remote(HostId::mac);
+    const auto pin = core::ReleasePin::make(std::string(40, 'a'), std::string(64, 'b'), target.native_target());
+    REQUIRE(pin);
+    const core::NativeIdentity identity{*pin, core::NATIVE_PROTOCOL_VERSION};
+    const auto inspect = *HelperInvocation::make(Verb::inspect);
+    const char* prior = std::getenv(ACCOUNT_SNAPSHOT_ENV);
+    struct Restore {
+        std::optional<std::string> prior;
+        ~Restore() {
+            if (prior) (void)::setenv(ACCOUNT_SNAPSHOT_ENV, prior->c_str(), 1);
+            else (void)::unsetenv(ACCOUNT_SNAPSHOT_ENV);
+        }
+    } restore{prior ? std::optional<std::string>(prior) : std::nullopt};
+    const std::array<std::optional<std::string>, 7> bad{
+        std::nullopt, "", "v1\nend\n", "v1\n0 primary\n", "v1\n0 a\n1 a\nend\n",
+        "v1\n0 ../other\nend\n", std::string(accounts::AccountSnapshot::max_wire_bytes + 1, 'x'),
+    };
+    for (const auto& value : bad) {
+        REQUIRE((value ? ::setenv(ACCOUNT_SNAPSHOT_ENV, value->c_str(), 1) : ::unsetenv(ACCOUNT_SNAPSHOT_ENV)) == 0);
+        const auto refused = helper_context(identity, target, inspect);
+        REQUIRE_FALSE(refused);
+        CHECK(refused.error().exit_code() == UNRESOLVED_BACKEND_EXIT_CODE);
+    }
+    REQUIRE(::setenv(ACCOUNT_SNAPSHOT_ENV, "v1\n1 team\nend\n", 1) == 0);
+    const auto result = helper_context(identity, target, inspect);
+    REQUIRE(result);
+    REQUIRE(result->account_snapshot());
+    const auto records = result->account_snapshot()->profiles();
+    REQUIRE(records.size() == 1);
+    CHECK(records.front().silent);
+    CHECK(records.front().auth_path == fs::path(target.home()) / ".codex-team/auth.json");
+    const auto other = *HelperInvocation::make(Verb::validate, *core::ProfileId::parse("primary"));
+    const auto refused = helper_context(identity, target, other);
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error().exit_code() == UNRESOLVED_BACKEND_EXIT_CODE);
 }
 
 #ifndef NDEBUG
@@ -246,6 +286,256 @@ TEST_CASE("actual_helper_wrong_nonce_returns_supervisor_error_before_context") {
     REQUIRE_FALSE(output);
     CHECK(output.error() == RuntimeError::denied);
 }
+
+#ifdef __APPLE__
+constexpr std::string_view account_probe_prefix = "account-snapshot-probe ";
+const std::string account_snapshot_env(ACCOUNT_SNAPSHOT_ENV);
+
+void write_account(const fs::path& home, std::string_view config, std::string_view body) {
+    const auto directory = home / config;
+    fs::create_directory(directory);
+    test::write(directory / "auth.json", body);
+}
+
+core::Json snapshot_probe_facts(const core::ProcessOutput& output) {
+    INFO(text(output.stderr_bytes));
+    const auto diagnostics = text(output.stderr_bytes);
+    const auto start = diagnostics.find(account_probe_prefix);
+    REQUIRE(start != std::string::npos);
+    const auto probe = std::string_view(diagnostics).substr(start + account_probe_prefix.size());
+    const auto facts = core::parse_json(probe.substr(0, probe.find('\n')));
+    REQUIRE(facts);
+    REQUIRE(facts->get("listingHasEntries"));
+    CHECK(*facts->get("listingHasEntries") == core::Json(false));
+    REQUIRE(facts->get("listing"));
+    CHECK((*facts->get("listing") == core::Json(EPERM) || *facts->get("listing") == core::Json(EACCES)));
+    return *facts;
+}
+
+core::JsonArray inspect_snapshot_output(const core::ProcessOutput& output) {
+    INFO(text(output.stderr_bytes));
+    REQUIRE(output.code == 0);
+    const auto facts = snapshot_probe_facts(output);
+    for (const auto* field : {"sibling", "retired", "outside"}) {
+        CAPTURE(field);
+        const auto* failure = facts.get(field);
+        REQUIRE(failure);
+        CHECK((*failure == core::Json(EPERM) || *failure == core::Json(EACCES)));
+    }
+
+    const auto observation = core::parse_json(text(output.stdout_bytes));
+    REQUIRE(observation);
+    const auto envelope = core::helper_envelope_from_json(*observation);
+    REQUIRE(envelope);
+    CHECK(envelope->op == "inspect");
+    CHECK(envelope->ok == true);
+    const auto* profiles = core::find(envelope->fields, "profiles");
+    REQUIRE(profiles);
+    REQUIRE(profiles->as_array());
+    return *profiles->as_array();
+}
+
+TEST_CASE("seatbelt_inspect_uses_the_admitted_snapshot_without_home_listing") {
+    const Fixture fixture("wd-account-snapshot-");
+    const auto home = fs::canonical(fixture.home);
+    test::write(home / ".codex/auth.json", "{}");
+    write_account(home, ".codex-pavlovcik", "{}\n");
+    write_account(home, ".codex-retired", "{}");
+    const auto retired = core::state_root(home) / "retired-accounts";
+    fs::create_directories(retired);
+    test::write(retired / "retired", "");
+    const auto outside = home.parent_path() / "outside";
+    test::write(outside, "synthetic outside read");
+
+    const std::array args{std::string("inspect")};
+    const auto two = admit_helper_snapshot_for_fixture(home, fixture_target, args);
+    REQUIRE(two);
+    REQUIRE(two->account_snapshot());
+    CHECK(two->account_snapshot()->profiles().size() == 2);
+    write_account(home, ".codex-team", "{ }\n");
+    const auto silent = core::state_root(home) / "silent-accounts";
+    fs::create_directory(silent);
+    test::write(silent / "team", "");
+    const auto three = admit_helper_snapshot_for_fixture(home, fixture_target, args);
+    REQUIRE(three);
+    REQUIRE(three->account_snapshot());
+    CHECK(three->account_snapshot()->profiles().size() == 3);
+    // This account qualifies in a fresh scan, but was created after admission.
+    write_account(home, ".codex-team-sibling", "{}");
+
+    REQUIRE(fs::directory_iterator(home) != fs::directory_iterator{});
+    for (const auto& path : {home / ".codex-team-sibling/auth.json", home / ".codex-retired/auth.json", outside}) {
+        std::ifstream input(path, std::ios::binary);
+        REQUIRE(input.peek() != std::char_traits<char>::eof());
+    }
+
+    const auto launch = [&](const WorkerGrant& grant, const auto& edit) {
+        auto worker = prepare(grant, WATCHDOG_ACCOUNT_SNAPSHOT_WORKER, fixture.release, policies, args);
+        REQUIRE(worker);
+        auto& spec = LaunchTestAccess::spec(*worker);
+        CHECK(spec.program == fs::path(macos::SANDBOX_EXEC));
+        REQUIRE(spec.env);
+        const auto encoded = grant.account_snapshot()->encode();
+        REQUIRE(spec.env->contains(account_snapshot_env));
+        CHECK(spec.env->at(account_snapshot_env) == encoded);
+        CHECK(std::ranges::find(spec.args, encoded) == spec.args.end());
+        CHECK(core::debug_string(spec).find(encoded) == std::string::npos);
+        edit(spec);
+        LaunchTestAccess::deadline(*worker, 5s);
+        auto output = run_confined(supervisor_for(fixture, grant), std::move(*worker));
+        REQUIRE(output);
+        CHECK_FALSE(output->timed_out);
+        CHECK_FALSE(output->stdout_truncated);
+        CHECK_FALSE(output->stderr_truncated);
+        return std::move(*output);
+    };
+
+    const auto check_profile = [](const core::Json& profile, std::string_view id, std::size_t size) {
+        REQUIRE(profile.get("profile"));
+        CHECK(*profile.get("profile") == core::Json(id));
+        REQUIRE(profile.get("exists"));
+        CHECK(*profile.get("exists") == core::Json(true));
+        REQUIRE(profile.get("sizeBytes"));
+        CHECK(*profile.get("sizeBytes") == core::Json(size));
+    };
+    const auto fixed = inspect_snapshot_output(launch(*two, [](auto&) {}));
+    REQUIRE(fixed.size() == 2);
+    check_profile(fixed[0], "primary", 2);
+    check_profile(fixed[1], "pavlovcik", 3);
+    CHECK_FALSE(fixed[0].get("silent"));
+    CHECK_FALSE(fixed[1].get("silent"));
+
+    const auto dynamic = inspect_snapshot_output(launch(*three, [](auto&) {}));
+    REQUIRE(dynamic.size() == 3);
+    check_profile(dynamic[0], "primary", 2);
+    check_profile(dynamic[1], "pavlovcik", 3);
+    check_profile(dynamic[2], "team", 4);
+    REQUIRE(dynamic[2].get("silent"));
+    CHECK(*dynamic[2].get("silent") == core::Json(true));
+
+    // Remove the added Seatbelt read while keeping the admitted snapshot and
+    // fixture files identical. This should make only the new account unreadable.
+    const auto denied = inspect_snapshot_output(launch(*three, [&](auto& spec) {
+        const auto grant_value = (home / ".codex-team").string();
+        auto removed = 0;
+        for (auto argument = spec.args.begin(); argument != spec.args.end(); ++argument) {
+            if (argument != spec.args.begin() && *(argument - 1) == "-D" &&
+                argument->ends_with('=' + grant_value)) {
+                argument->replace(argument->size() - grant_value.size(), grant_value.size(), "/var/empty");
+                ++removed;
+            }
+        }
+        REQUIRE(removed == 1);
+    }));
+    REQUIRE(denied.size() == 3);
+    CHECK(denied[0] == dynamic[0]);
+    CHECK(denied[1] == dynamic[1]);
+    REQUIRE(denied[2].get("profile"));
+    CHECK(*denied[2].get("profile") == core::Json("team"));
+    REQUIRE(denied[2].get("exists"));
+    CHECK(*denied[2].get("exists") == core::Json(false));
+
+    const std::array<std::optional<std::string>, 6> invalid_snapshots{
+        std::nullopt, "malformed", "v1\nend\n", "v1\n0 team\n1 team\nend\n",
+        "v1\n0 ../outside\nend\n", std::string(accounts::AccountSnapshot::max_wire_bytes + 1, 'x'),
+    };
+    for (const auto& invalid : invalid_snapshots) {
+        const auto refused = launch(*three, [&](auto& spec) {
+            REQUIRE(spec.env->erase(account_snapshot_env) == 1);
+            if (invalid) {
+                spec.env->emplace(account_snapshot_env, *invalid);
+            }
+        });
+        CAPTURE(invalid ? invalid->size() : 0);
+        CHECK(refused.code == UNRESOLVED_BACKEND_EXIT_CODE);
+        CHECK(refused.stdout_bytes.empty());
+        CHECK(text(refused.stderr_bytes).find(account_probe_prefix) == std::string::npos);
+    }
+}
+
+TEST_CASE("seatbelt_snapshot_roots_cannot_be_redirected_to_sibling_accounts_after_admission") {
+    const Fixture fixture("wd-account-snapshot-");
+    const auto home = fs::canonical(fixture.home);
+    test::write(home / ".codex/auth.json", "{}");
+    write_account(home, ".codex-pavlovcik", "{}");
+    write_account(home, ".codex-team", "{}");
+    const std::array args{std::string("inspect")};
+    const auto grant = admit_helper_snapshot_for_fixture(home, fixture_target, args);
+    REQUIRE(grant);
+    REQUIRE(prepare(*grant, WATCHDOG_ACCOUNT_SNAPSHOT_WORKER, fixture.release, policies, args));
+
+    for (const auto& root : {home / ".codex", home / ".codex-team"}) {
+        CAPTURE(root);
+        const auto sibling = home / ".codex-other";
+        fs::rename(root, sibling);
+        fs::create_directory_symlink(sibling, root);
+        REQUIRE(fs::canonical(root) == sibling);
+        const auto refused = prepare(*grant, WATCHDOG_ACCOUNT_SNAPSHOT_WORKER, fixture.release, policies, args);
+        REQUIRE_FALSE(refused);
+        CHECK(refused.error().exit_code() == UNRESOLVED_BACKEND_EXIT_CODE);
+        fs::remove(root);
+        fs::rename(sibling, root);
+    }
+}
+
+TEST_CASE("seatbelt_first_import_requires_the_selected_profile_in_the_worker_snapshot") {
+    const Fixture fixture("wd-account-snapshot-");
+    const auto home = fs::canonical(fixture.home);
+    write_account(home, ".codex-team", "{}");
+    const auto primary = core::ProfileId::parse("primary").value();
+    const auto request = HelperInvocation::make_import(primary, std::nullopt, std::string(16, 'f')).value();
+    const auto args = request.remote_args();
+    const auto grant = admit_helper_snapshot_for_fixture(home, fixture_target, args);
+    REQUIRE(grant);
+    REQUIRE(grant->account_snapshot());
+    REQUIRE(grant->account_snapshot()->profiles().front().id == primary);
+
+    const auto run = [&](const std::optional<std::string>& replacement = std::nullopt) {
+        auto launch = prepare(*grant, WATCHDOG_ACCOUNT_SNAPSHOT_WORKER, fixture.release, policies, args);
+        REQUIRE(launch);
+        LaunchTestAccess::deadline(*launch, 5s);
+        if (replacement) {
+            auto& spec = LaunchTestAccess::spec(*launch);
+            REQUIRE(spec.env);
+            REQUIRE(spec.env->at(account_snapshot_env) == grant->account_snapshot()->encode());
+            spec.env->at(account_snapshot_env) = *replacement;
+        }
+        auto output = run_confined(supervisor_for(fixture, *grant), std::move(*launch));
+        REQUIRE(output);
+        INFO(text(output->stderr_bytes));
+        CHECK_FALSE(output->timed_out);
+        return std::move(*output);
+    };
+
+    // Missing stdin exercises admission and dispatch without importing anything.
+    const auto admitted = run();
+    REQUIRE(admitted.code == 0);
+    (void)snapshot_probe_facts(admitted);
+    const auto body = core::parse_json(text(admitted.stdout_bytes));
+    REQUIRE(body);
+    const auto envelope = core::helper_envelope_from_json(*body);
+    REQUIRE(envelope);
+    CHECK(envelope->op == "import");
+    CHECK(envelope->ok == false);
+    CHECK_FALSE(fs::exists(home / ".codex/auth.json"));
+
+    const std::string wrong_account{"v1\n0 team\nend\n"};
+    REQUIRE(accounts::AccountSnapshot::decode(home, wrong_account));
+    const auto refused = run(wrong_account);
+    CHECK(refused.code == UNRESOLVED_BACKEND_EXIT_CODE);
+    CHECK(refused.stdout_bytes.empty());
+    CHECK(text(refused.stderr_bytes).find(account_probe_prefix) == std::string::npos);
+
+    // The worker must still see a retirement marker added after admission.
+    const auto retired = core::state_root(home) / "retired-accounts";
+    fs::create_directory(retired);
+    test::write(retired / "primary", "");
+    const auto retired_refusal = run();
+    CHECK(retired_refusal.code == UNRESOLVED_BACKEND_EXIT_CODE);
+    CHECK(retired_refusal.stdout_bytes.empty());
+    (void)snapshot_probe_facts(retired_refusal);
+}
+#endif
 
 WorkerGrant remapped_controller(const fs::path& home, bool remove_write) {
     const auto production = worker_grant(controller_target, PlatformRole::controller).value();
