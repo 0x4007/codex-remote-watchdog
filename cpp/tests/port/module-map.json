@@ -1,0 +1,599 @@
+{
+  "modules": [
+    {
+      "rust": "native/src/bin/run-controller.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/apps/production/run-controller.cpp",
+        "cpp/src/apps/production/controller-worker.hpp",
+        "cpp/src/apps/production/worker-entry.hpp",
+        "cpp/src/controller/journal.cpp",
+        "cpp/src/platform/entry.cpp",
+        "cpp/src/platform/launch.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/bin/run-helper.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/apps/production/run-helper.cpp",
+        "cpp/src/apps/production/helper-worker.hpp",
+        "cpp/src/apps/production/worker-entry.hpp",
+        "cpp/src/platform/entry.cpp",
+        "cpp/src/platform/launch.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/bin/watchdog-native-ops.rs",
+      "kind": "partial-cli",
+      "cpp": [
+        "cpp/src/apps/production/watchdog-native-ops.cpp",
+        "cpp/src/release/release.cpp",
+        "cpp/src/release/abi.cpp",
+        "cpp/src/platform/resource.cpp"
+      ],
+      "note": "The CLI implements manifest, verify, abi and resource, plus C++ bundle commands. It returns 64 for select and rollback, which are implemented at the library level."
+    },
+    {
+      "rust": "native/src/bin/watchdog-platform-canary.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/apps/production/watchdog-platform-canary.cpp"
+      ],
+      "note": "The C++ canary covers the shared syscall and broker probes. It declines the Rust-specific tokio runtime probe."
+    },
+    {
+      "rust": "native/src/controller.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/include/watchdog/controller/controller.hpp",
+        "cpp/include/watchdog/controller/ports.hpp",
+        "cpp/include/watchdog/state/state.hpp",
+        "cpp/src/controller/ports.cpp",
+        "cpp/src/controller/engine.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/controller/alerts.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/controller/alerts.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/controller/diagnostics.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/controller/diagnostics.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/controller/diagnostics/auth_health.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/controller/auth_health.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/controller/diagnostics/tests.rs",
+      "kind": "test-only",
+      "cpp": [
+        "cpp/tests/controller/diagnostics_test.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/controller/engine.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/controller/engine.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/controller/gateway_alert.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/controller/gateway_alert.cpp"
+      ],
+      "note": "Gateway outage and repair are ported with stricter C++ checks on host attribution and effect replies."
+    },
+    {
+      "rust": "native/src/controller/model.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/controller/model.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/controller/refresh.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/controller/refresh.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/controller/repair.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/controller/repair.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/controller/sharing.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/controller/sharing.cpp",
+        "cpp/src/controller/sharing_wire.cpp",
+        "cpp/src/controller/digest.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/controller/sharing/owner_selection.rs",
+      "kind": "test-only",
+      "cpp": [
+        "cpp/tests/controller/sharing_test.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/controller/sharing/wire_contract.rs",
+      "kind": "test-only",
+      "cpp": [
+        "cpp/tests/controller/sharing_wire_test.cpp",
+        "cpp/tests/helper/helper_access_test.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/controller/update.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/controller/update.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/controller/validation.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/controller/validation.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/controller/validation/generation_tests.rs",
+      "kind": "test-only",
+      "cpp": [
+        "cpp/tests/controller/validation_test.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/credentials.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/credentials/credentials.cpp",
+        "cpp/include/watchdog/credentials/owner_handover.hpp"
+      ]
+    },
+    {
+      "rust": "native/src/credentials/access.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/credentials/access.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/credentials/inspect.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/credentials/inspect.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/credentials/jwt.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/credentials/jwt.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/credentials/promote.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/credentials/promote.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/gateway.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/include/watchdog/gateway/gateway.hpp",
+        "cpp/src/gateway/gateway.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/gateway/health.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/gateway/health.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/gateway/listener.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/gateway/listener.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/helper.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/include/watchdog/helper/helper.hpp",
+        "cpp/src/helper/helper.cpp",
+        "cpp/src/core/protocol.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/helper/config.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/helper/config.cpp",
+        "cpp/src/helper/config_edit.cpp",
+        "cpp/src/helper/config_ensure.cpp",
+        "cpp/src/credentials/toml.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/helper/credential_ops.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/helper/credential_ops.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/helper/gateway_ops.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/helper/gateway_ops.cpp"
+      ],
+      "note": "The C++ helper requires complete, attributable fixed service state before recovery effects."
+    },
+    {
+      "rust": "native/src/helper/gateway_ops/diagnostics.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/helper/diagnostics.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/helper/gateway_ops/tests.rs",
+      "kind": "test-only",
+      "cpp": [
+        "cpp/tests/helper/gateway_ops_test.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/helper/probe.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/helper/probe.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/helper/service.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/helper/service.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/helper/service/recovery.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/helper/recovery.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/helper/support.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/helper/support.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/host.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/include/watchdog/core/host.hpp",
+        "cpp/src/core/host.cpp",
+        "cpp/src/accounts/registry.cpp"
+      ],
+      "note": "Rust has two fixed profiles. C++ supports discovered account IDs and excludes the retired ubiquity ID from production helper admission."
+    },
+    {
+      "rust": "native/src/lib.rs",
+      "kind": "crate-root",
+      "cpp": [
+        "cpp/CMakeLists.txt",
+        "cpp/include/watchdog/core/core.hpp",
+        "cpp/include/watchdog/core/host.hpp",
+        "cpp/include/watchdog/core/verb.hpp"
+      ],
+      "note": "The crate's module declarations and reexports correspond to CMake library targets and public headers. C++ discovers profiles through the account registry."
+    },
+    {
+      "rust": "native/src/notifications.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/state/notifications.cpp",
+        "cpp/src/state/filesystem.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/platform.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/platform/platform.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/platform/broker.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/broker/broker.cpp",
+        "cpp/src/broker/broker_production.cpp",
+        "cpp/src/broker/dispatch_detail.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/platform/broker/client.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/broker/client.cpp",
+        "cpp/src/broker/dispatch_detail.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/platform/broker/fixed.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/broker/fixed.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/platform/broker/fixed/daemon.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/broker/fixed.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/platform/broker/fixed/gateway.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/broker/fixed.cpp",
+        "cpp/src/broker/fixed_gateway.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/platform/broker/fixed/socket.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/broker/fixed_socket.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/platform/broker/fixed/update.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/broker/fixed.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/platform/broker/fixture_fixed.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/broker/fixture_fixed.cpp"
+      ],
+      "note": "The Rust fixture module is gated by debug_assertions. C++ enables its counterpart in Debug and in the dedicated optimized test library."
+    },
+    {
+      "rust": "native/src/platform/broker/generation_tests.rs",
+      "kind": "test-only-child",
+      "cpp": [
+        "cpp/tests/broker/broker_test.cpp",
+        "cpp/tests/broker/wire_test.cpp"
+      ],
+      "note": "Included by native/src/platform/broker/tests.rs and inherits its cfg(test) gate."
+    },
+    {
+      "rust": "native/src/platform/broker/home.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/broker/home.cpp",
+        "cpp/src/broker/home_credentials.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/platform/broker/tests.rs",
+      "kind": "test-only",
+      "cpp": [
+        "cpp/tests/broker/broker_test.cpp",
+        "cpp/tests/broker/broker_transport_test.cpp",
+        "cpp/tests/broker/fixed_test.cpp",
+        "cpp/tests/broker/wire_test.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/platform/broker/wire.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/broker/wire.cpp",
+        "cpp/src/ipc/frame_writer.hpp"
+      ]
+    },
+    {
+      "rust": "native/src/platform/ipc.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/ipc/ipc.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/platform/launch.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/platform/launch.cpp",
+        "cpp/src/platform/entry.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/platform/linux.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/platform/linux.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/platform/macos.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/platform/macos.cpp",
+        "cpp/src/platform/launch.cpp"
+      ],
+      "note": "C++ worker launch also passes admitted account snapshots through the platform launch layer."
+    },
+    {
+      "rust": "native/src/platform/release.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/release/release.cpp",
+        "cpp/src/release/manifest.cpp",
+        "cpp/src/release/digest.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/platform/release/abi.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/release/abi.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/platform/release/elf.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/release/elf.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/platform/release/macho.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/release/macho.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/platform/release/tests.rs",
+      "kind": "test-only",
+      "cpp": [
+        "cpp/tests/platform/release_test.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/platform/resource.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/platform/resource.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/platform/tests.rs",
+      "kind": "test-only",
+      "cpp": [
+        "cpp/tests/platform/platform_grants_test.cpp",
+        "cpp/tests/platform/degraded_engines_test.cpp",
+        "cpp/tests/controller/debounce_test.cpp",
+        "cpp/tests/helper/dispatch_test.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/platform/tests/controller_lock.rs",
+      "kind": "test-only-child",
+      "cpp": [
+        "cpp/tests/platform/launch_test.cpp"
+      ],
+      "note": "Included by native/src/platform/tests.rs and inherits its cfg(test) gate."
+    },
+    {
+      "rust": "native/src/platform/transport.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/platform/transport.cpp",
+        "cpp/src/platform/transport_http.cpp",
+        "cpp/src/platform/transport_stream.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/process.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/include/watchdog/core/process.hpp",
+        "cpp/src/core/process.cpp",
+        "cpp/src/io/process.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/protocol.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/include/watchdog/core/protocol.hpp",
+        "cpp/src/core/protocol.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/router.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/state/router.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/rpc.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/include/watchdog/core/rpc.hpp",
+        "cpp/src/io/rpc.cpp",
+        "cpp/src/io/websocket.cpp",
+        "cpp/src/core/process.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/runtime.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/include/watchdog/core/runtime.hpp",
+        "cpp/src/core/runtime.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/ssh.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/io/ssh.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/state.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/state/state.cpp",
+        "cpp/src/state/state_json.cpp",
+        "cpp/src/state/filesystem.cpp"
+      ]
+    },
+    {
+      "rust": "native/src/verb.rs",
+      "kind": "production",
+      "cpp": [
+        "cpp/src/core/verb.cpp"
+      ]
+    }
+  ]
+}

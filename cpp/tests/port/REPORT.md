@@ -1,7 +1,7 @@
 # Rust corpus coverage
 
 - [x] Fetch and read the production Rust reference. Compare its module and integration-test inventory with the branch.
-- [ ] Verify and commit the module and test maps.
+- [x] Verify and commit the module and test maps.
 - [ ] Run the source checker and its temporary missing-mapping control.
 - [ ] Add the checker to both CI jobs and parse the workflow.
 - [ ] Check the phase documents against source and observed results.
