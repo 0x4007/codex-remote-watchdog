@@ -30,8 +30,11 @@ set(OPENSSL_USE_STATIC_LIBS TRUE)
 get_filename_component(cpp_source "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
 set(release_flags "-march=armv8-a -fPIE -fstack-protector-strong \"-ffile-prefix-map=${cpp_source}=.\"")
 set(CMAKE_C_FLAGS_INIT "${release_flags}")
-# libstdc++ 12's stable_sort uses its own deprecated std::get_temporary_buffer.
-set(CMAKE_CXX_FLAGS_INIT "${release_flags} -Wno-error=deprecated-declarations")
+# Keep deprecations fatal in project code. Jammy's own stable_sort calls its
+# deprecated get_temporary_buffer in this one libstdc++ header.
+set(stdlib_diagnostics "${CMAKE_CURRENT_LIST_DIR}/jammy-libstdcxx.diagnostics")
+set(CMAKE_CXX_FLAGS_INIT "${release_flags} \"--warning-suppression-mappings=${stdlib_diagnostics}\"")
 set(CMAKE_C_FLAGS_RELEASE "-O3 -DNDEBUG" CACHE STRING "Linux ARM64 C Release flags")
 set(CMAKE_CXX_FLAGS_RELEASE "-O3 -DNDEBUG" CACHE STRING "Linux ARM64 C++ Release flags")
-set(CMAKE_EXE_LINKER_FLAGS_INIT "--ld-path=${CMAKE_LINKER} -static-libstdc++ -pie -Wl,-z,relro")
+set(CMAKE_EXE_LINKER_FLAGS_INIT "--ld-path=${CMAKE_LINKER} -pie -Wl,-z,relro")
+set(CMAKE_CXX_STANDARD_LIBRARIES_INIT "-static-libstdc++")
