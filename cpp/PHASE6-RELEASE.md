@@ -1,0 +1,14 @@
+# Fleet release bundle verification
+
+The C++ release base is `9f6da9fd81455e139ae7938964821a09e52dc434`. The Rust release operator on the fetched production `origin/main` is `992fd0456a2c7e9e1d64d0fd4df258eb52c0f8b1`. Each hosted build must resolve production main again. Rust remains the fleet implementation until cutover.
+
+## Release checklist
+
+- [x] Read the release and operator contracts and build the independent Rust operator on Ubuntu 26.04 AArch64.
+- [ ] Configure and build the four native Linux Release targets from the checksum-locked Jammy sysroot.
+- [ ] Run Rust-first bundle acceptance on actual compiler output, including the ABI and inventory checks.
+- [ ] Exercise the one-shot scope sampler with synthetic accounting records.
+- [ ] Verify both hosted job definitions, immutable archive checksums and action pins.
+- [ ] Run the full Linux Release CTest and record the measured source and results.
+- [ ] Obtain hosted workflow artifacts for the result commit on both platforms.
+- [ ] Obtain separately authorized Pi resource samples and fleet Mac load evidence.
