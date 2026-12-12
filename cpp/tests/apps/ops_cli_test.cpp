@@ -13,7 +13,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <future>
+#include <map>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -56,6 +58,106 @@ void invalid(const core::ProcessOutput& output, std::string_view diagnostic = {}
     CHECK(text(output.stderr_bytes) == diagnostic);
 }
 
+void write_release_files(const fs::path& root, std::string_view policy) {
+    fs::create_directories(root / "policies");
+    fs::create_directories(root / "ops");
+    const auto macho = release_fixtures::minimal_macho();
+    for (const auto binary : {core::CONTROLLER_PROGRAM, core::HELPER_PROGRAM,
+                              platform::WATCHDOG_OPS_PROGRAM, platform::CANARY_PROGRAM}) {
+        write(root / binary, macho);
+        fs::permissions(root / binary, fs::perms::owner_exec, fs::perm_options::add);
+    }
+    write(root / platform::BRIDGE_FILE, "fixture bridge\n");
+    write(root / platform::NATIVE_CYCLE_PROGRAM, "fixture script\n");
+    fs::permissions(root / platform::NATIVE_CYCLE_PROGRAM, fs::perms::owner_exec, fs::perm_options::add);
+    write(root / "policies/read.sb", policy);
+}
+
+std::vector<std::string> fixture_manifest_args(const fs::path& root, const std::string& sha) {
+    return {"manifest", root.string(), sha, std::string(40, 'b'), "fixture rustc", "fixture compiler",
+            "fixture linker", std::string(64, 'c'), "macos-arm64"};
+}
+
+struct ReleaseFixture {
+    fs::path root;
+    std::string sha;
+    std::string policy;
+};
+
+ReleaseFixture verified_release(const fs::path& home, char sha_digit, std::string_view policy_contents) {
+    const std::string sha(40, sha_digit);
+    const auto root = home / core::RELEASES_DIR / sha / "macos-arm64";
+    write_release_files(root, policy_contents);
+    const auto built = invoke(ops_app, fixture_manifest_args(root, sha));
+    REQUIRE(built.code == 0);
+    CHECK(built.stderr_bytes.empty());
+    const auto policy = release_fixtures::take(platform::policy_hash(root));
+    const auto verified = invoke(ops_app, {"verify", home.string(), sha, policy, "macos-arm64"});
+    REQUIRE(verified.code == 0);
+    CHECK(verified.stderr_bytes.empty());
+    CHECK(verified.stdout_bytes == built.stdout_bytes);
+    return {root, sha, policy};
+}
+
+std::vector<std::string> select_args(const fs::path& home, const ReleaseFixture& release,
+                                     std::string_view expected_current) {
+    return {"select", home.string(), release.sha, release.policy, "macos-arm64",
+            std::string(expected_current), release.policy};
+}
+
+void selected(const core::ProcessOutput& output, const fs::path& root) {
+    INFO(text(output.stderr_bytes));
+    REQUIRE(output.code == 0);
+    CHECK(output.stderr_bytes.empty());
+    REQUIRE(root.is_absolute());
+    CHECK(text(output.stdout_bytes) == root.native() + '\n');
+}
+
+struct FixtureEntry {
+    mode_t mode;
+    ino_t inode;
+    time_t modified_seconds;
+    long modified_nanoseconds;
+    std::string bytes;
+
+    bool operator==(const FixtureEntry&) const = default;
+};
+
+FixtureEntry snapshot_entry(const fs::path& path) {
+    struct stat info{};
+    REQUIRE(::lstat(path.c_str(), &info) == 0);
+#ifdef __APPLE__
+    const auto modified = info.st_mtimespec;
+#else
+    const auto modified = info.st_mtim;
+#endif
+    std::string bytes;
+    if (S_ISLNK(info.st_mode)) {
+        bytes = fs::read_symlink(path).native();
+    } else if (S_ISREG(info.st_mode)) {
+        bytes = read(path);
+    } else {
+        REQUIRE(S_ISDIR(info.st_mode));
+    }
+    return {info.st_mode, info.st_ino, modified.tv_sec, modified.tv_nsec, std::move(bytes)};
+}
+
+std::map<fs::path, FixtureEntry> snapshot_home(const fs::path& home) {
+    std::map<fs::path, FixtureEntry> snapshot{{".", snapshot_entry(home)}};
+    for (const auto& entry : fs::recursive_directory_iterator(home)) {
+        snapshot.emplace(entry.path().lexically_relative(home), snapshot_entry(entry.path()));
+    }
+    return snapshot;
+}
+
+void refuses_selector(const fs::path& home, std::vector<std::string> args, std::string_view diagnostic) {
+    const auto command = args.front();
+    INFO(command << ' ' << diagnostic);
+    const auto before = snapshot_home(home);
+    invalid(invoke(ops_app, std::move(args)), diagnostic);
+    CHECK(snapshot_home(home) == before);
+}
+
 TEST_SUITE("native-ops") {
 
 #ifdef __linux__
@@ -86,8 +188,8 @@ TEST_CASE("resource reads the cgroup named by the process's own membership") {
 }
 #endif
 
-TEST_CASE("offline operator validates command shape and refuses release selectors") {
-    invalid(invoke(ops_app, {}), "usage: manifest|verify|abi|resource|bundle-manifest|bundle-verify\n");
+TEST_CASE("offline operator validates command shape") {
+    invalid(invoke(ops_app, {}), "usage: manifest|verify|select|rollback|abi|resource|bundle-manifest|bundle-verify\n");
     invalid(invoke(ops_app, {"manifest"}), "missing root\n");
     invalid(invoke(ops_app, {"verify", "fixture"}), "missing sha\n");
     invalid(invoke(ops_app, {"abi", "fixture", "linux-x86_64"}), "invalid target\n");
@@ -98,15 +200,49 @@ TEST_CASE("offline operator validates command shape and refuses release selector
             "release Git SHA must be a full lowercase 40-character SHA\n");
     invalid(invoke(ops_app, {"verify", "fixture", std::string(40, 'a'), "bad", "linux-arm64"}),
             "policy hash must be a full lowercase 64-character SHA-256\n");
+}
 
+TEST_CASE("select checks the pin shape and the closed target set before touching the home") {
     const release_fixtures::TemporaryDirectory fixture;
     const auto home = fixture.path.string();
-    invalid(invoke(ops_app, {"select", home, std::string(40, 'a'), std::string(64, 'b'),
-                            "linux-arm64", "-", std::string(64, 'b')}),
-            "release selector operations are unavailable in this build\n");
-    invalid(invoke(ops_app, {"rollback", home, "-"}),
-            "release selector operations are unavailable in this build\n");
-    CHECK(fs::is_empty(fixture.path));
+    const std::string sha(40, 'a');
+    const std::string policy(64, 'b');
+    refuses_selector(fixture.path, {"select"}, "missing home\n");
+    refuses_selector(fixture.path, {"select", home}, "missing sha\n");
+    refuses_selector(fixture.path, {"select", home, sha}, "missing policy-sha256\n");
+    refuses_selector(fixture.path, {"select", home, sha, policy}, "invalid target\n");
+    refuses_selector(fixture.path, {"select", home, sha, policy, "linux-x86_64", "-", policy},
+                     "invalid target\n");
+    refuses_selector(fixture.path, {"select", home, sha, policy, "linux-arm64"}, "missing policy-sha256\n");
+    refuses_selector(fixture.path, {"select", home, sha, policy, "linux-arm64", "-"}, "missing policy-sha256\n");
+    for (const auto& bad_sha : {std::string(39, 'a'), std::string(40, 'A'), std::string(40, 'g')}) {
+        CAPTURE(bad_sha);
+        refuses_selector(fixture.path, {"select", home, bad_sha, policy, "linux-arm64", "-", policy},
+                         "release Git SHA must be a full lowercase 40-character SHA\n");
+    }
+    for (const auto& bad_policy : {std::string(63, 'a'), std::string(64, 'A'), std::string(64, 'g')}) {
+        CAPTURE(bad_policy);
+        refuses_selector(fixture.path, {"select", home, sha, bad_policy, "macos-arm64", "-", policy},
+                         "policy hash must be a full lowercase 64-character SHA-256\n");
+    }
+    refuses_selector(fixture.path, {"rollback"}, "missing home\n");
+}
+
+TEST_CASE("valid selector commands refuse an uninstalled home without creating a release base") {
+    const release_fixtures::TemporaryDirectory fixture;
+    const auto home = fixture.path.string();
+    const std::string sha(40, 'a');
+    const std::string policy(64, 'b');
+    for (const auto& args : std::vector<std::vector<std::string>>{
+             {"select", home, sha, policy, "linux-arm64", "-", policy}, {"rollback", home, "-"},
+         }) {
+        CAPTURE(args.front());
+        const auto result = invoke(ops_app, args);
+        CHECK(result.code == 64);
+        CHECK(result.stdout_bytes.empty());
+        CHECK_FALSE(result.stderr_bytes.empty());
+        CHECK(fs::is_empty(fixture.path));
+    }
 }
 
 TEST_CASE("offline operator reports a closed stdout as a delivery error") {
@@ -129,20 +265,8 @@ TEST_CASE("offline operator writes and verifies a deterministic schema-2 fixture
     const std::string tree(40, 'b');
     const std::string lock(64, 'c');
     const auto root = fixture.path / core::RELEASES_DIR / sha / "macos-arm64";
-    fs::create_directories(root / "policies");
-    fs::create_directories(root / "ops");
-    const auto macho = release_fixtures::minimal_macho();
-    for (const auto binary : {"run-controller", "run-helper", "watchdog-native-ops", "watchdog-platform-canary"}) {
-        write(root / binary, macho);
-        fs::permissions(root / binary, fs::perms::owner_exec, fs::perm_options::add);
-    }
-    write(root / platform::BRIDGE_FILE, "fixture bridge\n");
-    write(root / "native-cycle", "fixture script\n");
-    fs::permissions(root / "native-cycle", fs::perms::owner_exec, fs::perm_options::add);
-    write(root / "policies/read.sb", "fixture policy\n");
-
-    const std::vector<std::string> manifest_args{"manifest", root.string(), sha, tree, "fixture rustc",
-                                                 "fixture compiler", "fixture linker", lock, "macos-arm64"};
+    write_release_files(root, "fixture policy\n");
+    const auto manifest_args = fixture_manifest_args(root, sha);
     auto invalid_args = manifest_args;
     invalid_args.push_back("extra");
     invalid(invoke(ops_app, invalid_args), "unexpected argument\n");
@@ -184,7 +308,7 @@ TEST_CASE("offline operator writes and verifies a deterministic schema-2 fixture
     REQUIRE_FALSE(manifest->binaries.empty());
     CHECK(*abi == platform::to_json(manifest->binaries.front().abi));
 
-    auto wrong_arch = macho;
+    auto wrong_arch = release_fixtures::minimal_macho();
     release_fixtures::put(wrong_arch, 4, 0x0100'0007u);
     const auto mismatched = fixture.path / "x86_64-macho";
     write(mismatched, wrong_arch);
@@ -202,6 +326,118 @@ TEST_CASE("offline operator writes and verifies a deterministic schema-2 fixture
     CHECK(missing.code == 64);
     CHECK(missing.stdout_bytes.empty());
     CHECK(text(missing.stderr_bytes).starts_with("release layout is invalid:"));
+}
+
+TEST_CASE("offline operator selects two verified releases and rolls back with both policy forms") {
+    const release_fixtures::TemporaryDirectory fixture;
+    const auto home = fs::absolute(fixture.path);
+    const auto base = (home / core::RELEASES_DIR).parent_path();
+    const auto current = base / platform::CURRENT_LINK;
+    const auto previous = base / platform::PREVIOUS_LINK;
+    const auto first = verified_release(home, '1', "first policy\n");
+    const auto second = verified_release(home, '2', "second policy\n");
+    REQUIRE(first.policy != second.policy);
+
+    auto initial = select_args(home, first, "-");
+    initial.push_back("unused");
+    selected(invoke(ops_app, std::move(initial)), first.root);
+    CHECK(fs::read_symlink(current).native() == first.root.native());
+    CHECK(fs::symlink_status(previous).type() == fs::file_type::not_found);
+    REQUIRE(fs::is_regular_file(base / platform::DELIVERY_LOCK));
+    refuses_selector(home, {"rollback", home.string(), first.root.native()},
+                     "release selector precondition changed\n");
+    refuses_selector(home, select_args(home, second, second.root.native()),
+                     "release selector precondition changed\n");
+    refuses_selector(home, select_args(home, second, "none"), "release selector precondition changed\n");
+    auto wrong_policy = select_args(home, second, first.root.native());
+    wrong_policy.back() = first.policy;
+    refuses_selector(home, std::move(wrong_policy), "release file hash differs: expected policy\n");
+    refuses_selector(home, {"select", home.string(), second.sha, first.policy, "macos-arm64",
+                             first.root.native(), first.policy},
+                     "release manifest is invalid: identity differs from release pin or ABI policy\n");
+
+    selected(invoke(ops_app, select_args(home, second, first.root.native())), second.root);
+    CHECK(fs::read_symlink(current).native() == second.root.native());
+    CHECK(fs::read_symlink(previous).native() == first.root.native());
+    refuses_selector(home, {"rollback", home.string(), first.root.native(), first.policy},
+                     "release selector precondition changed\n");
+    refuses_selector(home, {"rollback", home.string()}, "release selector precondition changed\n");
+    for (const auto& policy : {second.policy, std::string{}}) {
+        refuses_selector(home, {"rollback", home.string(), second.root.native(), policy},
+                         "release file hash differs: rollback policy\n");
+    }
+
+    REQUIRE(fs::remove(previous));
+    fs::create_symlink(fs::path(".") / first.root.lexically_relative(base), previous);
+    selected(invoke(ops_app, {"rollback", home.string(), second.root.native(), first.policy, "unused"}), first.root);
+    CHECK(fs::read_symlink(current).native() == first.root.native());
+    CHECK(fs::read_symlink(previous).native() == second.root.native());
+    selected(invoke(ops_app, {"rollback", home.string(), first.root.native()}), second.root);
+    CHECK(fs::read_symlink(current).native() == second.root.native());
+    CHECK(fs::read_symlink(previous).native() == first.root.native());
+}
+
+TEST_CASE("selectors reject copied or aliased predecessors and changed release bytes") {
+    const release_fixtures::TemporaryDirectory fixture;
+    const auto home = fs::absolute(fixture.path);
+    const auto base = (home / core::RELEASES_DIR).parent_path();
+    const auto previous = base / platform::PREVIOUS_LINK;
+    const auto first = verified_release(home, '3', "first policy\n");
+    const auto second = verified_release(home, '4', "second policy\n");
+    selected(invoke(ops_app, select_args(home, first, "none")), first.root);
+    selected(invoke(ops_app, select_args(home, second, first.root.native())), second.root);
+    const std::vector<std::string> rollback{"rollback", home.string(), second.root.native(), first.policy};
+
+    const auto copy = base / "unverified-copy";
+    fs::create_directory(copy);
+    REQUIRE(fs::copy_file(first.root / platform::MANIFEST_FILE, copy / platform::MANIFEST_FILE));
+    CHECK(read(copy / platform::MANIFEST_FILE) == read(first.root / platform::MANIFEST_FILE));
+    const auto alias = base / "release-alias";
+    fs::create_symlink(first.root, alias);
+    for (const auto& target : {copy, alias}) {
+        CAPTURE(target);
+        REQUIRE(fs::remove(previous));
+        fs::create_symlink(target, previous);
+        refuses_selector(home, rollback, "release selector precondition changed\n");
+    }
+
+    REQUIRE(fs::remove(previous));
+    fs::create_symlink(first.root, previous);
+    write(first.root / platform::BRIDGE_FILE, "Fixture bridge\n");
+    const auto diagnostic = "release file hash differs: ops/gateway-repair-bridge.mjs\n";
+    refuses_selector(home, rollback, diagnostic);
+    refuses_selector(home, select_args(home, first, second.root.native()), diagnostic);
+}
+
+TEST_CASE("selector verifier never executes the operator in current or a candidate") {
+    const platform::test::TempDirectory fixture("watchdog-verifier-");
+    const auto home = fixture.path() / "home";
+    const auto first = verified_release(home, '5', "first policy\n");
+    const auto second = verified_release(home, '6', "second policy\n");
+    const auto first_ops = first.root / platform::WATCHDOG_OPS_PROGRAM;
+    const auto second_ops = second.root / platform::WATCHDOG_OPS_PROGRAM;
+
+    const auto marker = fixture.path() / "verifier-ran";
+    const auto trap = "#!/bin/sh\n: > '" + marker.native() + "'\n";
+    const auto control = fixture.path() / "verifier-trap";
+    write(control, trap);
+    fs::permissions(control, fs::perms::owner_exec, fs::perm_options::add);
+    REQUIRE(invoke(control, {}).code == 0);
+    REQUIRE(fs::is_regular_file(marker));
+    REQUIRE(fs::remove(marker));
+
+    selected(invoke(ops_app, select_args(home, first, "-")), first.root);
+    write(first_ops, trap);
+    selected(invoke(ops_app, select_args(home, second, first.root.native())), second.root);
+    const std::vector<std::string> rollback{"rollback", home.string(), second.root.native(), first.policy};
+    const auto diagnostic = "release file hash differs: watchdog-native-ops\n";
+    refuses_selector(home, rollback, diagnostic);
+
+    write(first_ops, release_fixtures::minimal_macho());
+    write(second_ops, trap);
+    selected(invoke(ops_app, rollback), first.root);
+    refuses_selector(home, select_args(home, second, first.root.native()), diagnostic);
+    CHECK_FALSE(fs::exists(marker));
 }
 
 }  // TEST_SUITE
