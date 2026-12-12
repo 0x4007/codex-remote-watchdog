@@ -30,7 +30,8 @@ RUST_VERIFY = '"$rust_ops" verify "$work/home" "$source" "$policy" "$target" > "
 CPP_VERIFY = 'scripts/cpp-package verify "$cpp_ops" "$target" "$stage" "$output" > "$work/cpp-manifest.json"'
 COMPARE = 'cmp "$work/rust-manifest.json" "$work/cpp-manifest.json"'
 ACCEPT = ('python3 -B cpp/tests/apps/bundle_test.py "$cpp_ops" "$work" '
-          '--release-stage "$stage" --rust-ops "$rust_ops" --release-target "$target" --release-output "$output"')
+          '--release-stage "$stage" --rust-ops "$rust_ops" '
+          '--release-target "$target" --release-output "$unpacked/$source/$target"')
 ARCHIVE = 'COPYFILE_DISABLE=1 tar -czf "$artifact/$archive" -C "$releases" "$source/$target"'
 
 
@@ -104,8 +105,11 @@ def check_job(target, job):
     assert "working-directory" not in package_step
     in_order(lines, CPP_BUILD, configure, SAMPLER_TEST, STAGE, 'source=$(cat "$stage/source-sha")',
              'test "$source" = "$GITHUB_SHA"', 'releases="$work/home/.local/lib/codex-remote-watchdog/releases"',
-             'output="$releases/$source/$target"', CREATE, RUST_VERIFY, CPP_VERIFY, COMPARE, ACCEPT,
+             'output="$releases/$source/$target"', CREATE, RUST_VERIFY, CPP_VERIFY, COMPARE,
              'artifact="$work/artifact"', 'archive="watchdog-cpp-$source-$target.tar.gz"', ARCHIVE,
+             'unpacked="$work/unpacked/.local/lib/codex-remote-watchdog/releases"',
+             'tar -xzpf "$artifact/$archive" -C "$unpacked"',
+             'cmp "$output/.release.json" "$unpacked/$source/$target/.release.json"', ACCEPT,
              'shasum -a 256 "$archive" > "$archive.sha256"', 'shasum -a 256 -c "$archive.sha256"')
     upload, = [s for s in steps if s.get("uses", "").startswith("actions/upload-artifact@")]
     assert steps.index(upload) > steps.index(package_step)

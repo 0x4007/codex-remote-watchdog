@@ -125,15 +125,18 @@ jobs:
           "$rust_ops" verify "$work/home" "$source" "$policy" "$target" > "$work/rust-manifest.json"
           scripts/cpp-package verify "$cpp_ops" "$target" "$stage" "$output" > "$work/cpp-manifest.json"
           cmp "$work/rust-manifest.json" "$work/cpp-manifest.json"
-          python3 -B cpp/tests/apps/bundle_test.py "$cpp_ops" "$work" \
-            --release-stage "$stage" --rust-ops "$rust_ops" \
-            --release-target "$target" --release-output "$output"
 
           artifact="$work/artifact"
           archive="watchdog-cpp-$source-$target.tar.gz"
           mkdir "$artifact"
           COPYFILE_DISABLE=1 tar -czf "$artifact/$archive" -C "$releases" "$source/$target"
-          tar -xOzf "$artifact/$archive" "$source/$target/.release.json" | cmp "$output/.release.json" -
+          unpacked="$work/unpacked/.local/lib/codex-remote-watchdog/releases"
+          mkdir -p "$unpacked"
+          tar -xzpf "$artifact/$archive" -C "$unpacked"
+          cmp "$output/.release.json" "$unpacked/$source/$target/.release.json"
+          python3 -B cpp/tests/apps/bundle_test.py "$cpp_ops" "$work" \
+            --release-stage "$stage" --rust-ops "$rust_ops" \
+            --release-target "$target" --release-output "$unpacked/$source/$target"
           (
             cd "$artifact" || exit
             shasum -a 256 "$archive" > "$archive.sha256"

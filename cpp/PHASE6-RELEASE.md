@@ -10,6 +10,6 @@ The C++ release base is `9f6da9fd81455e139ae7938964821a09e52dc434`. The Rust rel
 - [x] Run Rust-first bundle acceptance on actual compiler output, including the ABI and inventory checks. The operators agreed on all four ABI reports and the 12 payloads at `3294d1f`. Both rejected a same-size change to `run-helper`.
 - [x] Exercise the one-shot scope sampler with synthetic accounting records. Six offline tests covered the launcher argv, scope values, bounded output, medians, peak and failure exits.
 - [x] Parse both hosted job definitions, including archive checksum verification and action pins. Reversing the verifiers, invoking an in-stage verifier, moving the action pin to a tag or running the sampler live each failed the workflow test.
-- [ ] Run the full Linux Release CTest and record the measured source and results.
+- [x] Run the full Linux Release CTest. All 36 passed at `9d82bd7`. The Linux release commands also ran from a separate clean checkout. The archived manifest matched the original and both operators accepted the unpacked payloads.
 - [ ] Obtain hosted workflow artifacts for the result commit on both platforms.
 - [ ] Obtain separately authorized Pi resource samples and fleet Mac load evidence.
