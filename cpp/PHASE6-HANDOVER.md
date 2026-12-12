@@ -10,7 +10,7 @@ The C++ base is `abc63ded6ba023991237a4b234013664b2df244e`. The fetched Rust ref
 - [x] Port owner selection, generation evidence, bounded refresh ordering and credential-alert recovery. The focused controller cases passed on Linux ARM64.
 - [x] Replay the named selection, cycle, helper and confinement regressions on the admitted base. Each reproduced a behavioral assertion failure. The Rust encoder reproduced all three wire fixtures byte for byte.
 - [x] Build the clean Release preset and pass the two-cycle regression for an unadvanced refresh followed by handover during cooldown.
-- [x] Run the focused tests and all 35 Linux ARM64 Release CTests. Record the behavior-to-test map, toolchain, results and verification limits.
+- [x] Run the focused tests and the full Linux ARM64 Release CTest suite. Record the behavior-to-test map, toolchain, results and verification limits.
 
 Rust distinguishes a missing profile in an observed host from an unobserved host. Only the former proves absence. A successful refresh of unexpired access triggers inspection. Without proven advancement Rust retains the old observation and uses the persisted attempt and last-refresh times as sharing evidence. A usable unexpired access token can therefore remain quiet while its refresh chain is ineligible as a donor.
 
@@ -74,6 +74,8 @@ The helper refusal tests snapshot the disposable home's paths, contents, inodes,
 
 ## Linux ARM64 verification
 
+The local Linux ARM64 `linux-arm64-release` run on 2026-12-12 passed 36/36 CTests. The configure, build and test logs contained zero warnings. [Local Release evidence](tests/port/REPORT.md#linux-arm64-release)
+
 Ubuntu 26.04 AArch64 used Clang 21.1.8, GNU ld 2.46, CMake 4.5.1, Ninja 1.13.2 and the repository's checksum-verified Jammy ARM64 sysroot. The Rust peer used the locked Cargo dependencies offline. The repository supplies a Release configure preset. Its documented CTest entry point is `ctest --test-dir BUILD --output-on-failure`. [Release build instructions](LINUX-ARM64-RELEASE.md)
 
 The clean Release build passed all 30 focused cases across the controller (16), helper (7), credential wire (3), broker (2) and confined worker (2). At the pinned Rust revision, all 11 owner-selection and wire-contract tests and both `refused_owner_refresh` controller-cycle tests passed offline.
@@ -91,7 +93,7 @@ Eight separate builds removed one guard each from a disposable copy of the corre
 | Import required on an owner change with equal leaf bytes | `owner change imports the exact destination generation even when the access leaf matches` |
 | Repaired destination/profile filtered before alerting | `refused_owner_refresh_hands_over_and_clears_the_login_alert` |
 
-The stock Release build passed 35/35 CTests. It emitted a deprecation from libstdc++ 12's own temporary-buffer implementation and an unused C++ static-link flag on the C-only stack guard test. The clean verification build scoped the vendor deprecation exemption to that one stdlib header, promoted project deprecations to errors, and applied the static-link flag to C++ links. The configure, build and test logs contained zero warnings. All four production executables matched the SHA-256 of the preceding Release build. All 35 CTests passed, including `platform.engine_integration` and `apps.bundle_artifacts`.
+The original stock Release build emitted a deprecation from libstdc++ 12's own temporary-buffer implementation and an unused C++ static-link flag on the C-only stack guard test. The clean verification build scoped the vendor deprecation exemption to that one stdlib header, promoted project deprecations to errors, and applied the static-link flag to C++ links. The configure, build and test logs contained zero warnings. All four production executables matched the SHA-256 of the preceding Release build. The original clean suite included `platform.engine_integration` and `apps.bundle_artifacts`.
 
 The following commands reproduce the diagnostic settings after preparing the verified sysroot and Rust fixture workers with the linked instructions. Use an absolute temporary `work` directory outside the checkout. Cargo's offline setting applies during all builds and tests.
 

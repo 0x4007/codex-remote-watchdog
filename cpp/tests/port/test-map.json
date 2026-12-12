@@ -1,0 +1,646 @@
+{
+  "files": [
+    {
+      "rust": "native/tests/amendment_f.rs",
+      "cpp": [
+        "cpp/tests/core/core_test.cpp",
+        "cpp/tests/credentials/credentials_test.cpp",
+        "cpp/tests/platform/platform_grants_test.cpp",
+        "cpp/tests/state/notification_cooldown_test.cpp"
+      ],
+      "tests": [
+        "release_layout_is_full_sha_platform_scoped_and_symlink_safe",
+        "local_pi_is_an_execution_target_not_a_model_host",
+        "closed_network_requests_and_diagnostics_are_secret_redacted",
+        "helper_run_keeps_timeout_truncation_missing_and_valid_states_distinct",
+        {
+          "rust": "process_and_request_debug_do_not_emit_raw_secret_bytes",
+          "kind": "split",
+          "targets": [
+            {
+              "file": "cpp/tests/io/process_test.cpp",
+              "name": "process_debug_does_not_emit_raw_secret_bytes"
+            },
+            {
+              "file": "cpp/tests/core/core_test.cpp",
+              "name": "helper_request_debug_does_not_emit_raw_secret_bytes"
+            }
+          ],
+          "note": "The process test checks argv and stdin redaction. The core test checks helper request redaction and the stdin size limit."
+        },
+        "credential_debug_redacts_tokens_and_envelope_auth",
+        "verified_socket_shape_is_narrow",
+        {
+          "rust": "platform_entrypoints_are_no_arg_and_exact_seventeen_verbs",
+          "kind": "mapped",
+          "targets": [
+            {
+              "file": "cpp/tests/platform/platform_grants_test.cpp",
+              "name": "platform_entrypoints_are_no_arg_and_exact_helper_verbs"
+            }
+          ],
+          "note": "The same entry argument and unresolved exit code checks cover all 19 helper verbs, including gateway ensure and restart."
+        },
+        "cycle_listener_reads_map_only_to_read_capability",
+        "platform_handshake_rejects_mixed_protocol_identity",
+        "notification_profile_contract_is_slash_based_and_key_shape_stays_stable"
+      ]
+    },
+    {
+      "rust": "native/tests/confinement_linux.rs",
+      "cpp": [
+        "cpp/tests/platform/confinement_test.cpp"
+      ],
+      "tests": [
+        "started_canaries_prove_namespace_seccomp_and_permission_removal"
+      ]
+    },
+    {
+      "rust": "native/tests/confinement_macos.rs",
+      "cpp": [
+        "cpp/tests/platform/confinement_test.cpp"
+      ],
+      "tests": [
+        "started_canaries_prove_allow_deny_and_permission_removal"
+      ]
+    },
+    {
+      "rust": "native/tests/controller_cycle.rs",
+      "cpp": [
+        "cpp/tests/controller/debounce_test.cpp",
+        "cpp/tests/controller/engine_test.cpp",
+        "cpp/tests/controller/maintenance_test.cpp",
+        "cpp/tests/controller/sharing_cycle_test.cpp"
+      ],
+      "tests": [
+        "healthy_due_cycle_is_silent_and_persists_independent_host_progress",
+        "helper_failure_envelope_cannot_be_read_as_a_successful_probe",
+        "gateway_outage_uses_persisted_grace_failed_send_retries_then_recovery_is_silent",
+        "gateway_recurrence_stays_pending_until_delivery_succeeds",
+        "native_destination_is_never_replaced_even_when_a_valid_owner_exists",
+        "successful_share_survives_a_separate_pool_failure",
+        "repair_cooldowns_are_isolated_per_host_and_fault",
+        "repair_model_events_identify_d1_and_preserve_deferral_and_cooldown",
+        "deterministic_repair_reason_never_calls_the_model",
+        "validation_cache_reuses_one_generation_without_a_second_helper_probe",
+        "gateway_auth_drift_is_degraded_and_alerted_without_a_restart",
+        "healthy_independent_gateway_account_stays_ok_and_silent",
+        "failed_gateway_decision_attempts_alert_only_on_second_consecutive_failure",
+        "decision_failure_run_survives_unobserved_and_graceful_skip_cycles",
+        "helper_error_observation_does_not_clear_decision_failure_run",
+        "pool_dead_slot_does_not_clear_masked_relay_decision_failure",
+        "recovered_relay_resets_alerted_run_while_catalog_need_persists",
+        "unreachable_observation_keeps_alerted_decision_failure_run",
+        "catalog_and_pool_needs_do_not_mask_relay_key_own_fault",
+        "healthy_report_resets_decision_failure_and_allows_new_alert",
+        "successful_decision_resets_the_consecutive_failure_run",
+        "vps_unobservable_alerts_after_two_consecutive_failed_probes_and_ok_resets",
+        "relay_errored_first_cycle_is_log_only_and_second_cycle_requests_decision",
+        "repair_reservation_save_failure_prevents_model_and_helper_effects",
+        "repair_reserved_on_disk_survives_cancelled_routing",
+        "repair_reserved_cooldown_survives_failed_final_save_for_every_outcome",
+        "m04_validation_uses_the_selected_donor_profile_and_generation_cache"
+      ]
+    },
+    {
+      "rust": "native/tests/controller_cycle/observation_contracts.rs",
+      "cpp": [
+        "cpp/tests/controller/observation_test.cpp"
+      ],
+      "tests": [
+        "real_unhealthy_cycle_preserves_daemon_pool_profiles_and_policy",
+        "incomplete_or_untrusted_real_cycle_discards_all_observations",
+        "real_probe_readback_reaches_only_stable_selected_package_reload",
+        "real_gateway_health_joins_only_valid_same_account_native_logins",
+        "unreachable_vps_alerts_a_person_while_an_unreachable_mac_stays_quiet"
+      ]
+    },
+    {
+      "rust": "native/tests/controller_cycle/round1_controller.rs",
+      "cpp": [
+        "cpp/tests/controller/maintenance_test.cpp",
+        "cpp/tests/controller/observation_test.cpp",
+        "cpp/tests/controller/refresh_test.cpp"
+      ],
+      "tests": [
+        "round1_reservation_failure_prevents_update_and_refresh_effects",
+        "round1_reservations_survive_cancellation_and_reload",
+        "round1_reservations_survive_failed_effect_and_final_save",
+        "round1_refresh_deferral_with_valid_access_is_log_only",
+        "quiet_dormant_pi_refresh_preserves_actionable_and_invalid_access_alerts",
+        "quiet_dormant_refresh_requires_successful_helper_completion",
+        "quiet_dormant_refresh_preserves_same_account_actionable_sibling",
+        "quiet_dormant_refresh_preserves_delivery_receipts_and_failed_send_retry",
+        "round1_real_unhealthy_helper_retains_facts_and_aggregate_health",
+        "round1_successful_update_and_daily_windows_have_exact_reentry_boundaries",
+        "round1_refresh_keeps_native_owner_pin_and_external_consumer_guards",
+        "round1_refresh_rejects_wrong_op_or_unknown_result_and_preserves_explicit_failure"
+      ]
+    },
+    {
+      "rust": "native/tests/controller_cycle/update_recovery.rs",
+      "cpp": [
+        "cpp/tests/controller/maintenance_test.cpp"
+      ],
+      "tests": [
+        "zero_exit_without_advance_alerts_then_retries_and_resets_after_real_success",
+        "failed_updater_alert_reports_the_child_exit_not_the_helper_wrapper_exit"
+      ]
+    },
+    {
+      "rust": "native/tests/credential_confinement.rs",
+      "cpp": [
+        "cpp/tests/platform/credential_confinement_test.cpp"
+      ],
+      "tests": [
+        "m04_credential_child",
+        "m04_confined_primary_adoption_and_unrelated_denial",
+        "m04_confined_missing_store_import_uses_candidate_identity",
+        "m04_confined_adoption_rpc_removal",
+        "m04_confined_import_endpoint_removal",
+        "m04_confined_candidate_scope_refusals",
+        "m04_confined_candidate_http_uncertainty_never_promotes"
+      ]
+    },
+    {
+      "rust": "native/tests/credentials_ssh.rs",
+      "cpp": [
+        "cpp/tests/core/core_test.cpp",
+        "cpp/tests/credentials/credentials_test.cpp",
+        "cpp/tests/io/ssh_test.cpp"
+      ],
+      "tests": [
+        "access_only_is_the_positive_control_and_legacy_credentials_are_refused",
+        "access_only_rejects_a_refresh_capable_or_unknown_auth_shape",
+        {
+          "rust": "all_seventeen_helper_invocations_freeze_typed_ssh_argv",
+          "kind": "mapped",
+          "targets": [
+            {
+              "file": "cpp/tests/io/ssh_test.cpp",
+              "name": "all_helper_invocations_freeze_typed_ssh_argv"
+            }
+          ],
+          "note": "The test checks the full SSH argv on both hosts for all 19 helper verbs, including the VPS wrapper and its exact write paths."
+        },
+        "malformed_or_free_form_helper_arguments_are_denied",
+        "m04_missing_destination_sentinel_is_only_an_import_expected_hash"
+      ]
+    },
+    {
+      "rust": "native/tests/fixed_effects.rs",
+      "cpp": [
+        "cpp/tests/broker/fixed_effects_test.cpp"
+      ],
+      "tests": [
+        "refresh_owner_start_and_stop_use_only_the_selected_profile",
+        "restart_family_has_remote_stop_not_transient_owner_stop",
+        "update_runs_only_the_fixed_cli_update_effect",
+        "wrong_profile_is_denied_before_any_fake_codex_launch"
+      ]
+    },
+    {
+      "rust": "native/tests/gateway_contract.rs",
+      "cpp": [
+        "cpp/tests/gateway/gateway_contract_test.cpp"
+      ],
+      "tests": [
+        "listener_table_distinguishes_lan_loopback_and_absent",
+        "launchctl_and_plist_parsers_preserve_loaded_definition_evidence",
+        "gateway_listener_and_auth_classification_keep_unknown_distinct",
+        "only_a_failed_job_with_a_changed_definition_is_recovery_eligible",
+        "vps_gateway_is_report_only_and_auth_mismatch_never_becomes_an_action",
+        "socket_repair_requires_a_recorded_pid_and_a_verified_bound_socket",
+        "active_provider_detection_requires_root_uos_and_exact_gateway_endpoint",
+        "gateway_reports_do_not_turn_unknown_account_metadata_into_a_fault",
+        "pid_bound_lsof_parser_requires_the_exact_pid_and_an_unambiguous_socket"
+      ]
+    },
+    {
+      "rust": "native/tests/gateway_reload_confinement.rs",
+      "cpp": [
+        "cpp/tests/platform/gateway_reload_confinement_test.cpp"
+      ],
+      "tests": [
+        "gateway_reload_child",
+        "confined_gateway_reload_composes_reads_state_and_narrow_removals"
+      ]
+    },
+    {
+      "rust": "native/tests/helper_access.rs",
+      "cpp": [
+        "cpp/tests/credentials/access_test.cpp",
+        "cpp/tests/helper/config_test.cpp",
+        "cpp/tests/helper/gateway_ops_test.cpp",
+        "cpp/tests/helper/helper_access_test.cpp"
+      ],
+      "tests": [
+        "access_only_import_promotes_0600_leaf_and_never_the_refresh_token",
+        "native_chain_is_preserved_even_when_validation_would_be_invalid",
+        "export_projects_only_the_live_leaf_and_import_request",
+        "promotion_refuses_symlink_and_cas_changes_without_writing",
+        "config_ensure_adds_only_absent_keys_and_preserves_an_explicit_false",
+        {
+          "rust": "all_seventeen_verbs_leave_the_unresolved_foundation_path",
+          "kind": "mapped",
+          "targets": [
+            {
+              "file": "cpp/tests/helper/helper_access_test.cpp",
+              "name": "all_helper_verbs_leave_the_unresolved_foundation_path"
+            }
+          ],
+          "note": "The synthetic helper dispatch test covers all 19 verbs and checks the same operation names and cycle health fields."
+        },
+        "missing_service_read_is_reported_unknown_not_a_healthy_listener",
+        "legacy_full_token_payloads_are_refused_before_any_usage_or_storage_effect",
+        "gateway_pool_repair_uses_only_the_bound_primary_consumer",
+        "gateway_pool_repair_without_a_bound_external_consumer_is_not_attempted",
+        "restart_without_proven_stale_credential_evidence_spawns_no_launcher",
+        "restart_with_proven_stale_evidence_uses_only_the_fixed_launcher_port",
+        "managed_update_uses_the_selected_package_version_not_a_cli_or_latest_fallback",
+        "logs_returns_only_the_requested_nonempty_tail",
+        "inspect_keeps_unknown_socket_state_explicit",
+        "unknown_socket_state_never_starts_an_owner_or_counts_idle",
+        "import_unknown_metadata_never_validates_or_promotes",
+        "import_present_but_local_hidden_requires_destination_identity",
+        "adopt_unknown_metadata_never_reports_stored_for_startup",
+        "adopt_genuine_absence_refuses_the_primary_consumer",
+        "adopt_present_but_local_hidden_takes_rpc_path",
+        "missing_record_presence_does_not_start_or_stop_a_native_owner"
+      ]
+    },
+    {
+      "rust": "native/tests/helper_baseline.rs",
+      "cpp": [
+        "cpp/tests/credentials/credentials_test.cpp",
+        "cpp/tests/gateway/health_test.cpp"
+      ],
+      "tests": [
+        {
+          "rust": "h_owned_baseline_cases_match_the_authoritative_typescript_values",
+          "kind": "exact",
+          "targets": [
+            {
+              "file": "cpp/tests/credentials/credentials_test.cpp",
+              "name": "h_owned_baseline_cases_match_the_authoritative_typescript_values"
+            },
+            {
+              "file": "cpp/tests/gateway/health_test.cpp",
+              "name": "h_owned_baseline_cases_match_the_authoritative_typescript_values"
+            }
+          ],
+          "note": "The two same-named cases split the shared baseline fixture. Credentials checks usage, policy and access projection. Gateway checks pool facts, gateway account health, auth diagnosis and VPS gateway evaluation."
+        },
+        "access_projection_is_exact_and_never_carries_a_refresh_capable_secret",
+        "gateway_genuine_positive_joins_prove_drift_healthy_independent_and_bound_owner",
+        "persisted_capacity_is_fresh_only_with_matching_source_observation"
+      ]
+    },
+    {
+      "rust": "native/tests/helper_probe.rs",
+      "cpp": [
+        "cpp/tests/helper/probe_test.cpp"
+      ],
+      "tests": [
+        "probe_performs_the_real_upgrade_initialize_read_only_round_trip",
+        "access_only_adopt_proves_login_account_update_rate_read_and_relay",
+        "refresh_profile_uses_the_native_owner_and_observes_a_new_generation",
+        "probe_metadata_error_is_helper_error_not_daemon_absent"
+      ]
+    },
+    {
+      "rust": "native/tests/helper_recovery.rs",
+      "cpp": [
+        "cpp/tests/helper/recovery_test.cpp"
+      ],
+      "tests": [
+        "real_recover_orchestrates_bound_read_publication_and_rpc_verification",
+        "healthy_published_socket_is_a_no_op_with_no_fixed_mutation",
+        "mismatched_pid_or_ambiguous_machine_output_never_publishes",
+        "failed_read_or_publication_returns_unsuccessful_without_guessing",
+        "stale_published_symlink_is_cleared_through_the_fixed_effect",
+        "regular_file_destination_is_refused_before_publication",
+        "unknown_socket_metadata_never_authorizes_recovery_or_release"
+      ]
+    },
+    {
+      "rust": "native/tests/helper_validation_generation.rs",
+      "cpp": [
+        "cpp/tests/helper/validation_generation_test.cpp"
+      ],
+      "tests": [
+        "round1_validate_only_reports_digest_after_same_snapshot_readback"
+      ]
+    },
+    {
+      "rust": "native/tests/ipc_reply.rs",
+      "cpp": [
+        "cpp/tests/broker/broker_test.cpp",
+        "cpp/tests/broker/broker_transport_test.cpp",
+        "cpp/tests/broker/ipc_test.cpp",
+        "cpp/tests/platform/launch_test.cpp"
+      ],
+      "tests": [
+        "oversized_auth_status_reply_is_delivered_under_bounded_reply_limit",
+        "directional_request_and_reply_limits_are_exact_and_directional",
+        "typed_process_and_http_replies_preserve_bytes_and_flags",
+        "fragmented_header_and_large_concurrent_reader_preserve_payload",
+        "descriptor_is_transferred_once_with_cloexec_under_partial_send",
+        "backpressure_child_worker",
+        "current_thread_backpressure_releases_and_cleans_stalled_child",
+        "original_request_controls_http_body_allowance_and_flags_cannot_upgrade_it",
+        "capacity_above_ordinary_limit_roundtrips_through_transport_supervisor_and_runtime"
+      ]
+    },
+    {
+      "rust": "native/tests/maintenance_confinement.rs",
+      "cpp": [
+        "cpp/tests/platform/maintenance_confinement_test.cpp"
+      ],
+      "tests": [
+        "maintenance_child",
+        "m03_confined_recover_state_write_and_removal",
+        "m03_confined_restart_fallback_state_write_and_removal",
+        "m03_confined_state_policy_rule_removal",
+        "m03_confined_restart_recovery_grant_removal",
+        "m03_confined_stale_clear_requires_host_view_absence",
+        "m03_confined_pid_bound_socket_publication_accepts_distinct_marker"
+      ]
+    },
+    {
+      "rust": "native/tests/notification_cooldown.rs",
+      "cpp": [
+        "cpp/tests/state/notification_cooldown_test.cpp"
+      ],
+      "tests": [
+        "successful_send_holds_six_hours_and_exact_boundary_sends_again",
+        "failed_send_consumes_no_window_and_retry_is_independent",
+        "legacy_credential_alert_receipt_is_migrated_at_its_original_time",
+        "corrupt_ledger_refuses_delivery_before_send",
+        "seed_merges_receipts_without_moving_time_backwards",
+        "issue_keys_group_identity_and_fixed_fault_category",
+        "repair_and_credential_payloads_keep_fixed_safe_text",
+        "update_failure_alert_is_actionable_safe_and_stable_per_host",
+        "gateway_decision_failure_alert_is_safe_and_unique_per_durable_attempt"
+      ]
+    },
+    {
+      "rust": "native/tests/parity_oracle.rs",
+      "tests": [
+        {
+          "rust": "replay_cycle_sequence",
+          "kind": "oracle",
+          "cpp": "cpp/parity/full/replay.cpp",
+          "target": "cpp-oracle",
+          "cmake": "cpp/parity/full/CMakeLists.txt",
+          "runner": "cpp/parity/full/replay.py",
+          "entry": "run_adapter",
+          "note": "The standalone verify command runs the ignored Rust test and the C++ peer on synthetic cycle sequences, then compares ordered calls, cycle summaries and persisted state."
+        }
+      ]
+    },
+    {
+      "rust": "native/tests/platform_broker.rs",
+      "cpp": [
+        "cpp/tests/broker/broker_test.cpp",
+        "cpp/tests/platform/launch_test.cpp"
+      ],
+      "tests": [
+        "broker_transfers_one_rpc_descriptor_and_runs_the_real_upgrade",
+        "prepared_confined_worker_authenticates_and_gets_a_real_broker_reply",
+        "actual_helper_bootstrap_args_mismatch_exits_78_before_context",
+        "actual_helper_wrong_nonce_returns_supervisor_error_before_context",
+        "broker_denies_an_unsupported_fixed_operation_before_effect",
+        "bound_socket_read_and_publish_are_closed_and_pid_bound_in_real_dispatch"
+      ]
+    },
+    {
+      "rust": "native/tests/platform_entrypoints.rs",
+      "cpp": [
+        "cpp/tests/platform/platform_entrypoints_test.cpp"
+      ],
+      "tests": [
+        "dev_binaries_fail_closed_without_an_immutable_release_manifest",
+        "helper_entrypoint_rejects_an_eighteenth_verb_before_launch",
+        "controller_entrypoint_rejects_flags_before_launch"
+      ]
+    },
+    {
+      "rust": "native/tests/platform_gateway_health.rs",
+      "cpp": [
+        "cpp/tests/platform/platform_gateway_health_test.cpp"
+      ],
+      "tests": [
+        "gateway_health_child",
+        "gateway_health_stalled_child",
+        "confined_gateway_health_reads_through_broker_and_synthetic_loopback",
+        "confined_gateway_setup_failure_is_not_confinement_and_releases_listener",
+        "confined_gateway_worker_deadline_reaps_worker_and_releases_listener",
+        "confined_gateway_capacity_above_budget_remains_unknown_with_same_three_reads"
+      ]
+    },
+    {
+      "rust": "native/tests/platform_grants.rs",
+      "cpp": [
+        "cpp/tests/platform/platform_grants_test.cpp"
+      ],
+      "tests": [
+        {
+          "rust": "all_seventeen_verbs_get_only_their_declared_endpoint_and_fixed_families",
+          "kind": "mapped",
+          "targets": [
+            {
+              "file": "cpp/tests/platform/platform_grants_test.cpp",
+              "name": "all_verbs_get_only_their_declared_endpoint_and_fixed_families"
+            }
+          ],
+          "note": "The test checks endpoint and fixed-operation authorization for all 19 verbs and pins the gateway unit read, ensure and restart grants."
+        },
+        "write_scope_is_the_exact_profile_and_state_for_mutating_verbs",
+        "controller_has_closed_effects_and_writes_only_its_state_root",
+        "removing_gateway_read_from_cycle_changes_the_grant_predicate",
+        "inspect_has_primary_metadata_visibility_but_no_rpc_permission",
+        "cycle_and_inspect_do_not_receive_bound_socket_repairs",
+        "retained_call_families_and_owner_capabilities_are_exact",
+        "fixed_operation_needs_remain_exhaustive_and_narrow",
+        "bound_socket_pid_range_is_platform_bounded",
+        "gateway_reload_receives_passive_read_and_only_the_fixed_mac_plist",
+        "gateway_pool_repair_uses_only_the_primary_consumer"
+      ]
+    },
+    {
+      "rust": "native/tests/platform_release.rs",
+      "cpp": [
+        "cpp/tests/platform/release_test.cpp"
+      ],
+      "tests": [
+        "immutable_release_verify_select_and_rollback_bind_exact_abi_bytes",
+        "rollback_refuses_copied_manifest_at_unverified_previous_target",
+        "rollback_refuses_alias_and_tampered_canonical_previous_without_selector_changes",
+        "release_path_rejects_relative_pin_and_wrong_target",
+        "tampered_manifest_abi_evidence_or_policy_is_refused"
+      ]
+    },
+    {
+      "rust": "native/tests/platform_socket_capability.rs",
+      "cpp": [
+        "cpp/tests/broker/socket_capability_test.cpp",
+        "cpp/tests/platform/socket_confinement_test.cpp"
+      ],
+      "tests": [
+        "broker_socket_metadata_is_profile_only_and_fail_closed",
+        "inspect_metadata_succeeds_but_never_grants_rpc",
+        "external_metadata_is_presence_only_for_a_valid_wrong_peer_record",
+        "external_metadata_refuses_unsafe_directory",
+        "confined_linux_socket_metadata_child",
+        "confined_linux_metadata_hides_external_target_but_worker_probe_succeeds",
+        "confined_linux_missing_record_stays_present_and_probe_succeeds",
+        "confined_mac_fd_ws_child",
+        "confined_mac_fd_to_ws_initializes_under_real_seatbelt",
+        "missing_pid_record_is_denied_on_macos",
+        "direct_in_home_socket_still_initializes",
+        "in_home_symlink_still_initializes",
+        "selected_outside_home_symlink_initializes_after_peer_and_record_checks",
+        "wrong_peer_pid_is_refused",
+        "wrong_path_pid_against_the_pid_record_is_refused",
+        "unexpected_external_symlink_target_is_refused",
+        "regular_file_at_the_fixed_socket_path_is_refused",
+        "another_profiles_pid_record_does_not_authorize_the_selected_profile",
+        "attacker_writable_target_directory_is_refused"
+      ]
+    },
+    {
+      "rust": "native/tests/pool_repair_confinement.rs",
+      "cpp": [
+        "cpp/tests/platform/pool_repair_confinement_test.cpp"
+      ],
+      "tests": [
+        "pool_repair_child",
+        "pool_repair_reads_only_the_primary_consumer_under_real_confinement"
+      ]
+    },
+    {
+      "rust": "native/tests/process_bounds.rs",
+      "cpp": [
+        "cpp/tests/io/process_test.cpp"
+      ],
+      "tests": [
+        "actual_child_stdin_stdout_and_nonzero_status_are_observed",
+        "actual_child_deadline_kills_and_reaps",
+        "actual_child_output_is_bounded_while_excess_is_drained",
+        "total_deadline_kills_owned_group_and_background_descendant",
+        "successful_parent_exit_cleans_descendant_holding_pipe_handles",
+        "stderr_cap_applies_to_a_successful_child",
+        "exactly_one_inherited_descriptor_is_installed_at_the_worker_fd"
+      ]
+    },
+    {
+      "rust": "native/tests/protocol_redaction.rs",
+      "cpp": [
+        "cpp/tests/core/protocol_test.cpp"
+      ],
+      "tests": [
+        "helper_envelope_debug_redacts_all_values_unknown_keys_and_operations",
+        "helper_envelope_debug_keeps_only_recognized_operation_and_safe_counts",
+        "helper_envelope_serialization_remains_the_exact_wire_shape"
+      ]
+    },
+    {
+      "rust": "native/tests/recovery_safety.rs",
+      "cpp": [
+        "cpp/tests/helper/recovery_safety_test.cpp",
+        "cpp/tests/platform/maintenance_confinement_test.cpp"
+      ],
+      "tests": [
+        "m03_marker_is_not_daemon_pid",
+        "m03_maintenance_grants_are_state_only",
+        "m03_disabled_relay_requires_guarded_enable_and_connected_readback",
+        "m03_unknown_relay_never_mutates",
+        "m03_incomplete_or_unknown_thread_rows_never_enable_recovery",
+        "m03_dormant_refresh_defers_before_launch_and_serving_refresh_still_rotates",
+        "m03_uncertain_discovery_preserves_published_socket"
+      ]
+    },
+    {
+      "rust": "native/tests/release_abi.rs",
+      "cpp": [
+        "cpp/tests/platform/release_abi_test.cpp"
+      ],
+      "tests": [
+        "actual_cross_built_linux_artifacts_have_the_required_gnu_abi",
+        "actual_macos_artifact_has_arm64_platform_and_system_dylibs",
+        "incompatible_or_malformed_linux_fixtures_are_rejected",
+        "incompatible_or_malformed_macos_fixtures_are_rejected",
+        "linux_parser_cannot_be_used_as_a_mac_parser_and_vice_versa",
+        "actual_vps_debug_artifact_is_not_available_locally"
+      ]
+    },
+    {
+      "rust": "native/tests/router_protocol.rs",
+      "cpp": [
+        "cpp/tests/core/protocol_test.cpp",
+        "cpp/tests/state/router_test.cpp"
+      ],
+      "tests": [
+        "fixed_repair_reasons_never_consume_a_model_answer",
+        "open_case_threshold_defers_low_confidence_and_accepts_confident_choice",
+        "malformed_or_out_of_range_model_answers_defer",
+        "repair_decision_fixture_matches_the_rule_boundary",
+        "repair_decision_route_is_the_ubiquity_gateway_decisions_surface",
+        "model_request_is_typed_and_carries_no_credentials",
+        "probe_wire_fields_keep_null_optional_and_unknown_values",
+        "usage_profile_uses_the_frozen_wire_token",
+        "tri_state_probe_options_preserve_absent_null_and_value"
+      ]
+    },
+    {
+      "rust": "native/tests/rpc_unix.rs",
+      "cpp": [
+        "cpp/tests/io/rpc_test.cpp"
+      ],
+      "tests": [
+        "real_unix_upgrade_uses_localhost_without_extensions_and_preserves_rpc_order",
+        "read_deadline_terminates_a_stalled_unix_fixture",
+        "disconnect_is_reported_not_hung",
+        "oversized_inbound_message_is_a_protocol_error",
+        "from_stream_uses_the_same_upgrade_with_a_broker_supplied_capability",
+        "busy_notifications_ids_and_ping_pong_do_not_extend_request_deadline"
+      ]
+    },
+    {
+      "rust": "native/tests/state_roundtrip.rs",
+      "cpp": [
+        "cpp/tests/state/state_roundtrip_test.cpp"
+      ],
+      "tests": [
+        "schema1_roundtrip_preserves_counters_identity_and_unknown_fields",
+        "older_host_objects_gain_defaults_without_losing_unknown_data",
+        "due_and_next_slot_advance_are_wall_clock_bounded",
+        "fresh_state_serializes_explicit_empty_ledger_maps",
+        "legacy_repair_agent_seeds_each_fixed_key_once_then_keys_are_isolated",
+        "decision_failure_run_roundtrips_with_the_repair_attempt",
+        "present_repair_attempts_map_is_not_reseeded_or_extended",
+        "gateway_grace_and_sharing_receipts_are_additive_optional_state",
+        "exclusive_lock_rejects_a_second_owner_and_releases_its_descriptor",
+        "validation_cache_keeps_only_the_newest_eight_generations",
+        "desired_cooldown_admission_is_true_true_true_false_at_one_wall_time",
+        {
+          "rust": "cycle_lock_fixture_child",
+          "kind": "mapped",
+          "covered_by": "cycle_lock_real_process_contenders_share_one_admission_and_release_on_exit",
+          "targets": [
+            {
+              "file": "cpp/tests/state/state_roundtrip_test.cpp",
+              "name": "cycle_lock_real_process_contenders_share_one_admission_and_release_on_exit"
+            }
+          ],
+          "note": "The parent test runs four subprocesses through --cycle-lock-fixture-child, which dispatches to the C++ cycle_lock_fixture_child and reports admission at the synchronization barrier."
+        },
+        "cycle_lock_real_process_contenders_share_one_admission_and_release_on_exit",
+        "cycle_lock_legacy_marker_is_never_reclaimed_even_when_old",
+        "cycle_lock_old_guard_never_deletes_a_replacement_inode",
+        "cycle_lock_refuses_symlinks_nonregular_and_nonprivate_files"
+      ]
+    }
+  ]
+}

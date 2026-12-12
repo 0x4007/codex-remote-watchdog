@@ -110,7 +110,9 @@ The prior current-evidence/advertisement test is covered by Rust's `unknown_unit
 
 ## Linux ARM64 verification
 
-On the hosted Ubuntu 26.04.1 AArch64 runner the three targeted CTests passed, followed by **36/36 Release CTests with zero CTest warnings** at `20d7978`, which includes the controller fix `475f3ca`. The gateway controller test file passed 17 cases and 694 assertions. All nine pinned Rust gateway controller tests and seven selected Rust gateway helper tests passed offline. The final 26-cycle replay agreed on all projected fields, including 35 ordered gateway operations and 11 synthetic deliveries. Three VPS starts and two Mac restarts reached the recording runtime.
+The local Linux ARM64 `linux-arm64-release` run on 2026-12-12 passed 36/36 CTests. The configure, build and test logs contained zero warnings. [Local Release evidence](tests/port/REPORT.md#linux-arm64-release)
+
+In the original gateway-edge verification on Ubuntu 26.04.1 AArch64, the three targeted CTests passed at `20d7978`, which includes the controller fix `475f3ca`. The gateway controller test file passed 17 cases and 694 assertions. All nine pinned Rust gateway controller tests and seven selected Rust gateway helper tests passed offline. The final 26-cycle replay agreed on all projected fields, including 35 ordered gateway operations and 11 synthetic deliveries. Three VPS starts and two Mac restarts reached the recording runtime.
 
 The runner used the checked-in Jammy package hashes, Clang 21.1.8, CMake 4.5.1 and Ninja 1.13.2. Build products, the pinned Rust checkout, Cargo cache and engine fixtures lived under a temporary directory outside the checkout. With the archives and Rust fixtures prepared, these were the Release commands. [Package and fixture preparation](LINUX-ARM64-RELEASE.md)
 
@@ -128,7 +130,7 @@ ctest --test-dir "$work/release/build" --parallel 2 --output-on-failure
 
 Five disposable copies of the controller tested the safety assertions. Each edit required its source anchor to match exactly once. Continuing after a failed reservation save failed the in-dispatch reservation readback. Shortening both windows by 1 ms failed the boundary assertions. Accepting missing health for verification failed the `health-unknown` assertion. Allowing an explicitly inapplicable 503 to proceed produced a forbidden restart attempt. Treating healthy HTTP 200 as down failed the healthy-host test. Each targeted negative run exited 1. The Release suite used the committed controller.
 
-The changed translation units and the result rebuild emitted zero compiler warnings. A cold build of the stock preset emitted **four pre-existing compiler warnings**. Three came from libstdc++ 12's deprecated `get_temporary_buffer` inside `stable_sort` (`state_json.cpp` once, `release.cpp` in two targets). Clang also warned about the C++-only `-static-libstdc++` flag on the C stack-guard test link. A warning-free cold build would require work outside these owned paths. [Release flags](cmake/toolchains/linux-arm64-release.cmake)
+In the original verification the changed translation units and the result rebuild emitted zero compiler warnings. A cold build of the stock preset emitted **four pre-existing compiler warnings**. Three came from libstdc++ 12's deprecated `get_temporary_buffer` inside `stable_sort` (`state_json.cpp` once, `release.cpp` in two targets). Clang also warned about the C++-only `-static-libstdc++` flag on the C stack-guard test link. [Release flags](cmake/toolchains/linux-arm64-release.cmake)
 
 ## Unproven outside the fixture
 
