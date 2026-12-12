@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the two offline test peers from local source and a populated Cargo cache.
+# Build the legacy peers and the recorded-cycle adapter from local source.
 set -euo pipefail
 [[ $# == 0 ]] || exit 2
 cd -- "$(dirname -- "$0")/../../.."
@@ -11,7 +11,7 @@ stage=$(mktemp -d "$out/source.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 
 cmake -S cpp/parity/full -B "$out/cmake" -G Ninja -DCMAKE_BUILD_TYPE=Debug
-cmake --build "$out/cmake" --target cpp-oracle --parallel 2
+cmake --build "$out/cmake" --target cpp-oracle cpp-shadow --parallel 2
 
 # Cargo discovers targets from the filesystem. Materialize the reference
 # library, its exact manifest/lock, and just this integration test.

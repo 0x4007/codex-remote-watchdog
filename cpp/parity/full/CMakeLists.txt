@@ -12,3 +12,10 @@ target_compile_definitions(cpp-oracle PRIVATE
   WATCHDOG_CONTROLLER_TEST_DIR="."
   WATCHDOG_CONTROLLER_FIXTURES_DIR="${cpp_root}/tests/controller/fixtures")
 target_compile_options(cpp-oracle PRIVATE -Wall -Wextra -Wshadow -Wconversion -Werror)
+
+# Only the shadow executable provides the RAM-backed state filesystem. The
+# legacy oracle and the watchdog executables keep their ordinary stores.
+add_executable(cpp-shadow shadow_main.cpp shadow_runtime.cpp shadow_store.cpp)
+target_link_libraries(cpp-shadow PRIVATE watchdog_controller watchdog_simdjson)
+target_include_directories(cpp-shadow PRIVATE "${cpp_root}/src/state" "${cpp_root}/src/controller")
+target_compile_options(cpp-shadow PRIVATE -Wall -Wextra -Wshadow -Wconversion -Werror)
