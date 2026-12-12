@@ -16,6 +16,11 @@ import tempfile
 REPO = Path(__file__).resolve().parents[3]
 PACKAGER = REPO / "scripts/cpp-package"
 BINARIES = ("run-controller", "run-helper", "watchdog-native-ops", "watchdog-platform-canary")
+RELEASES = Path(".local/lib/codex-remote-watchdog/releases")
+LINUX_SYSTEM_LIBRARIES = {
+    "libc.so.6", "libgcc_s.so.1", "libm.so.6", "libdl.so.2", "libpthread.so.0", "librt.so.1",
+}
+MACOS_SYSTEM_PREFIXES = ("/usr/lib/", "/System/Library/Frameworks/")
 ABI_ERROR = "binary ABI does not match the release target: "
 TOOLCHAIN_ABI_REFUSALS = {
     "linux-arm64": {
@@ -30,12 +35,12 @@ TOOLCHAIN_ABI_REFUSALS = {
 }
 
 
-def command(*argv, code=0, detail=None):
-    result = subprocess.run(argv, capture_output=True, text=True, timeout=45)
+def command(*argv, code=0, detail=None, raw=False):
+    result = subprocess.run(argv, capture_output=True, timeout=45)
     assert result.returncode == code, (argv, result.returncode, result.stdout, result.stderr)
     if detail is not None:
-        assert detail in result.stderr, (argv, detail, result.stderr)
-    return result.stdout
+        assert detail in result.stderr.decode(), (argv, detail, result.stderr)
+    return result.stdout if raw else result.stdout.decode()
 
 
 def elf():
@@ -79,8 +84,9 @@ def write(path, data, mode):
     path.chmod(mode)
 
 
-def package(ops, action, target, stage, output, **expect):
-    return command(PACKAGER, action, ops, target, stage, output, **expect)
+def package(ops, action, target, stage, output, *, rust_ops=None, **expect):
+    options = ("--rust-ops", rust_ops) if rust_ops is not None else ()
+    return command(PACKAGER, action, *options, ops, target, stage, output, **expect)
 
 
 def make_stage(path, source, tree):
@@ -242,7 +248,7 @@ def synthetic_bundles(ops, work, source, tree):
             assert binary["abi"][floor_field] == floor, binary
 
         home = work / "fixture-home"
-        second = home / ".local/lib/codex-remote-watchdog/releases" / source / target
+        second = home / RELEASES / source / target
         package(ops, "create", target, build, second)
         assert (output / ".release.json").read_bytes() == (second / ".release.json").read_bytes()
         legacy_verify = command(ops, "verify", home, source, manifest["policySha256"], target)
@@ -277,12 +283,23 @@ def synthetic_bundles(ops, work, source, tree):
         package(ops, "create", target, build, wrong, code=66, detail="tree-sha differs")
         (build / "tree-sha").write_text(tree + "\n")
 
+        disagreeing = work / "disagreeing-verifier"
+        write(disagreeing, b"#!/bin/sh\nprintf '%s\\n' '{}'\n", 0o755)
+        package(ops, "create", target, build, wrong, rust_ops=disagreeing,
+                code=66, detail="Rust and C++ disagree on the manifest bytes")
+        assert not wrong.exists() and not list(wrong.parent.glob(".cpp-package-*"))
+        package(ops, "create", target, build, wrong, rust_ops=ops,
+                code=66, detail="the Rust and C++ verifiers must be distinct")
+
         untrusted = build / "watchdog-native-ops"
         write(untrusted, b"#!/bin/sh\necho candidate-invoked >&2\nexit 97\n", 0o755)
         package(untrusted, "create", target, build, wrong, code=66, detail="OPS_BIN must be outside")
+        package(ops, "create", target, build, wrong, rust_ops=untrusted,
+                code=66, detail="OPS_BIN must be outside")
         alias = work / "outside-verifier"
         os.link(untrusted, alias)
         package(alias, "create", target, build, wrong, code=66, detail="OPS_BIN aliases")
+        package(ops, "create", target, build, wrong, rust_ops=alias, code=66, detail="OPS_BIN aliases")
         alias.unlink()
 
 
@@ -316,27 +333,70 @@ def check_stack_protection(artifact):
     assert guard and int(guard[1], 16) % 65536 == 0, artifact
 
 
-def accept_fleet_bundle(ops, work, build, source, tree, rust_ops):
-    target = "linux-arm64"
-    home = work / "home"
-    release = Path(".local/lib/codex-remote-watchdog/releases") / source / target
-    output = home / release
-    assert package(ops, "create", target, build, output).strip() == str(output)
-    verified = package(ops, "verify", target, build, output)
+def version(value):
+    assert re.fullmatch(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?", value), value
+    major, minor, *patch = (int(part) for part in value.split("."))
+    return major, minor, patch[0] if patch else 0
+
+
+def check_abi_policy(artifact, target, abi, macos_version):
+    check_native_header(artifact, target)
+    assert abi["rpath"] == abi["runpath"] == [], (artifact, abi)
+    if target == "linux-arm64":
+        assert (abi["format"], abi["architecture"], abi["fileType"]) == ("elf", "aarch64", "pie-executable"), abi
+        assert abi["dynamic"] is True and abi["interpreter"] == "/lib/ld-linux-aarch64.so.1", abi
+        assert abi["needed"] and set(abi["needed"]) <= LINUX_SYSTEM_LIBRARIES, abi
+        glibc_needs = [version(item) for item in abi["glibcVersions"]]
+        assert glibc_needs and max(glibc_needs) == version(abi["maxGlibc"]), abi
+        assert max(glibc_needs)[:2] <= (2, 36), abi
+        check_stack_protection(artifact)
+    else:
+        assert (abi["format"], abi["architecture"], abi["fileType"]) == ("macho", "arm64", "executable"), abi
+        assert abi["macosPlatform"] == "macos" and version(abi["macosMinimumOs"]) <= macos_version, abi
+        assert all(path.startswith(MACOS_SYSTEM_PREFIXES) for path in abi["macosDylibs"]), abi
+
+
+def accept_fleet_bundle(ops, work, build, source, tree, rust_ops, *, target="linux-arm64", output=None):
+    release = RELEASES / source / target
+    if output is None:
+        output = work / "home" / release
+        created = package(ops, "create", target, build, output, rust_ops=rust_ops)
+        assert created.strip() == str(output)
+
+    sealed = (output / ".release.json").read_bytes()
+    if rust_ops is not None:
+        assert not ops.samefile(rust_ops), "the Rust and C++ verifiers must be distinct"
+        rust_ops = rust_ops.resolve(strict=True)
+        for directory in (build, output):
+            assert directory.resolve() not in rust_ops.parents, "Rust verifier must be outside the candidate"
+            assert not any(rust_ops.samefile(directory / name) for name in BINARIES), "Rust verifier aliases a candidate"
+        absolute = output.absolute()
+        assert absolute.parts[-len(release.parts):] == release.parts, absolute
+        home = absolute.parents[len(release.parts) - 1]
+        policy = json.loads(sealed)["policySha256"]
+        rust_verified = command(rust_ops, "verify", home, source, policy, target, raw=True)
+        rust_abi = {name: command(rust_ops, "abi", output / name, target, raw=True) for name in BINARIES}
+    verified = package(ops, "verify", target, build, output, raw=True)
+    if rust_ops is not None:
+        assert verified == rust_verified, "Rust and C++ disagree on the manifest bytes"
     manifest = json.loads(verified)
-    assert manifest == json.loads((output / ".release.json").read_bytes())
+    assert manifest == json.loads(sealed)
     check_manifest(output, source, tree, target, manifest,
                    compiler=(build / "compiler-identity").read_text().strip(),
                    linker=(build / "linker-identity").read_text().strip())
-    policy = manifest["policySha256"]
-    if rust_ops is not None:
-        assert json.loads(command(rust_ops, "verify", home, source, policy, target)) == manifest
+    paths = {entry["path"] for entry in manifest["files"]}
+    assert len(paths) == 12, paths
+    actual = {path.relative_to(output).as_posix() for path in output.rglob("*") if path.is_file()}
+    assert actual == paths | {".release.json"}, actual
+    macos_version = version(command("/usr/bin/sw_vers", "-productVersion").strip()) if target == "macos-arm64" else None
     for binary in manifest["binaries"]:
-        artifact = output / binary["path"]
-        check_native_header(artifact, target)
-        check_stack_protection(artifact)
+        name = binary["path"]
+        artifact = output / name
         if rust_ops is not None:
-            assert json.loads(command(rust_ops, "abi", artifact, target)) == binary["abi"]
+            cpp_abi = command(ops, "abi", artifact, target, raw=True)
+            assert cpp_abi == rust_abi[name], f"Rust and C++ disagree on the ABI bytes for {name}"
+            assert json.loads(cpp_abi) == binary["abi"], name
+        check_abi_policy(artifact, target, binary["abi"], macos_version)
 
     tampered_home = work / "tampered-home"
     tampered = tampered_home / release
@@ -344,12 +404,13 @@ def accept_fleet_bundle(ops, work, build, source, tree, rust_ops):
     path = tampered / "run-helper"
     original = path.read_bytes()
     write(path, original[:-1] + bytes([original[-1] ^ 1]), 0o555)
-    package(ops, "verify", target, build, tampered, code=66, detail="staged files or provenance differ")
     if rust_ops is not None:
-        command(rust_ops, "verify", tampered_home, source, policy, target,
+        command(rust_ops, "verify", tampered_home, source, manifest["policySha256"], target,
                 code=64, detail="release file hash differs: run-helper")
-    assert package(ops, "verify", target, build, output) == verified
-    print(f"Verified production bundle and rejected a same-size binary change for {source}")
+    package(ops, "verify", target, build, tampered, code=66, detail="staged files or provenance differ")
+    assert package(ops, "verify", target, build, output, raw=True) == verified
+    assert (output / ".release.json").read_bytes() == sealed
+    print(f"Verified 12 {target} payload files and refused a same-size binary change for {source}")
 
 
 def actual_artifacts(ops, work, source, tree, args, require_package):
@@ -396,10 +457,14 @@ def main():
     inputs.add_argument("--artifacts", nargs=5)
     inputs.add_argument("--release-stage", type=Path)
     parser.add_argument("--rust-ops", type=Path)
+    parser.add_argument("--release-target", choices=("linux-arm64", "macos-arm64"))
+    parser.add_argument("--release-output", type=Path, help="verify the existing bundle under a fixture home's releases")
     parser.add_argument("--require-fleet-package", action="store_true")
     args = parser.parse_args()
     if (args.rust_ops is None) != (args.release_stage is None):
         parser.error("--release-stage and --rust-ops are required together")
+    if (args.release_target or args.release_output) and not args.release_stage:
+        parser.error("--release-target and --release-output require --release-stage")
     if args.require_fleet_package and (not args.artifacts or args.artifacts[0] != "linux-arm64"):
         parser.error("--require-fleet-package requires Linux --artifacts")
     with tempfile.TemporaryDirectory(prefix="bundle-test-", dir=args.build_dir) as temporary:
@@ -407,7 +472,8 @@ def main():
         if args.release_stage:
             source = (args.release_stage / "source-sha").read_text().strip()
             tree = (args.release_stage / "tree-sha").read_text().strip()
-            accept_fleet_bundle(args.ops, work, args.release_stage, source, tree, args.rust_ops)
+            accept_fleet_bundle(args.ops, work, args.release_stage, source, tree, args.rust_ops,
+                                target=args.release_target or "linux-arm64", output=args.release_output)
             return
         source = command("git", "-C", REPO, "rev-parse", "HEAD").strip()
         tree = command("git", "-C", REPO, "rev-parse", f"{source}^{{tree}}").strip()

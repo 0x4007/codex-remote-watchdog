@@ -18,6 +18,7 @@ import tempfile
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 BINARIES = ("run-controller", "run-helper", "watchdog-native-ops", "watchdog-platform-canary")
+RELEASES = Path(".local/lib/codex-remote-watchdog/releases")
 FIXED_ASSETS = {
     "native/Cargo.lock": ("Cargo.lock", b"100644"),
     "native/ops/gateway-repair-bridge.mjs": ("ops/gateway-repair-bridge.mjs", b"100644"),
@@ -194,6 +195,13 @@ def package(args):
     ops = independent_ops(args.ops_bin, build, output)
 
     create = args.command == "create"
+    rust_ops = None
+    if args.rust_ops is not None:
+        if not create:
+            raise UsageError("--rust-ops requires create")
+        rust_ops = independent_ops(args.rust_ops, build, output)
+        if ops.samefile(rust_ops):
+            raise ValueError("the Rust and C++ verifiers must be distinct")
     if create:
         if output.exists():
             raise FileExistsError(f"bundle already exists: {output}")
@@ -203,23 +211,34 @@ def package(args):
         work = Path(temporary)
         pins = work / "pins"
         read_pins(source, tree, pins)
-        candidate = work / source / args.target if create else output
+        releases = work / RELEASES if rust_ops is not None else work
+        candidate = releases / source / args.target if create else output
         metadata = [candidate, pins, source, tree, compiler, linker, args.target]
+        rust_verified = None
         if create:
             stage_candidate(pins, build, candidate)
-            subprocess.run([ops, "bundle-manifest", *metadata], check=True, stdout=subprocess.DEVNULL)
-        verified = subprocess.check_output([ops, "bundle-verify", *metadata], text=True)
+            minted = subprocess.run([ops, "bundle-manifest", *metadata], check=True,
+                                    stdout=subprocess.PIPE if rust_ops is not None else subprocess.DEVNULL)
+            if rust_ops is not None:
+                # The trusted C++ producer derives this pin from the Git policy tree.
+                policy = json.loads(minted.stdout)["policySha256"]
+                rust_verified = subprocess.check_output([rust_ops, "verify", work, source, policy, args.target])
+        verified = subprocess.check_output([ops, "bundle-verify", *metadata])
+        if rust_verified is not None and rust_verified != verified:
+            raise ValueError("Rust and C++ disagree on the manifest bytes")
         check_binary_inputs(build, json.loads(verified))
         if create:
             publish(candidate, output)
             print(output)
         else:
-            sys.stdout.write(verified)
+            sys.stdout.buffer.write(verified)
 
 
 def main():
     parser = UsageParser(description=__doc__)
     parser.add_argument("command", choices=("create", "verify"))
+    parser.add_argument("--rust-ops", type=Path, metavar="RUST_OPS_BIN",
+                        help="verify with this independent Rust executable before C++ readback during create")
     parser.add_argument("ops_bin", type=Path, metavar="OPS_BIN")
     parser.add_argument("target", choices=("linux-arm64", "macos-arm64"), metavar="TARGET")
     parser.add_argument("build_stage", type=Path, metavar="BUILD_STAGE")
