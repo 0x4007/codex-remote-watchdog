@@ -1,5 +1,20 @@
 # Linux ARM64 fleet release
 
+## Current Linux evidence
+
+The hosted Ubuntu 26.04.1 AArch64 builder produced and verified a schema-2 bundle from the exact `cpp-port` base `9f6da9fd81455e139ae7938964821a09e52dc434`, tree `5f80fc691e7ed74501d972b1a77b2e4c93cbe2f3`. Its sealed manifest SHA-256 was `4d3a035577d890df7517f7e13371e97b7ddd28dd17b822712233daa561c36c06`. Rust from production main and a separately built Debug C++ operator agreed byte for byte on the manifest readback and the four ABI reports. Each executable was ELF64 little-endian AArch64 PIE with interpreter `/lib/ld-linux-aarch64.so.1`. Each required at most GLIBC 2.34 and named exactly `libc.so.6`, `libgcc_s.so.1` and `libm.so.6`. All four RPATH and RUNPATH lists were empty.
+
+| Executable | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `run-controller` | 9,992,176 | `900d7555737f26f4fb300fc45a59d09d5a645efb907e8705701a7995cdb9d23b` |
+| `run-helper` | 9,919,680 | `2822b16ec0718f4ed3f93f991f4d4a1b5b5f172ad04ca6de9a5603e27215f33e` |
+| `watchdog-native-ops` | 6,441,080 | `6d1e7d0f6bb599b2a7c7c205fff0a6074ca057a22d5fdd5ac6d0e75be608a368` |
+| `watchdog-platform-canary` | 7,505,112 | `2f158e8c8b22c5a15d26f1ff4b47adba0deb3c3efc00a26828c1266577fb9088` |
+
+The result build reproduced these executable hashes. Its manifest binds its own source and tree. The current acceptance test checks the 12 actual payloads and rejects a modified executable even when its size and mode still match. The Pi load and resource gates remain open. [Result revision, archive checks and remaining gates](PHASE6-RELEASE.md)
+
+## Release toolchain
+
 The Phase 5 candidate `a4ad0d8899b54fd5f80e5406743b85952cea4a5f` reproduced the four Release hashes in the original report. Each ELF named `/lib/ld-linux-aarch64.so.1` as its interpreter and imported `__stack_chk_guard@GLIBC_2.17` from the same loader. That import added `ld-linux-aarch64.so.1` to `DT_NEEDED` and both ABI verifiers refused the files. `cpp-package create` exited 66 with no published directory. [Original Phase 5 measurements](PHASE5.md#measured-artifacts)
 
 The fleet preset uses Clang 21.1.8 (`1:21.1.8-6ubuntu1`) and GNU ld 2.46 (`2.46-3ubuntu2.1`) on native Ubuntu 26.04 ARM64, with an Ubuntu Jammy ARM64 sysroot. libstdc++ and OpenSSL link from the pinned static archives. Release flags specify `-O3 -DNDEBUG`, ARMv8-A, PIE, RELRO, and `-fstack-protector-strong`.
@@ -11,7 +26,8 @@ The Release link resolves the compiler and archive canary references to a privat
 Run from the repository root on native Linux ARM64 with the Ubuntu build tool versions checked by `cpp-configure-linux-release`. The measured build used CMake 4.5.1 and Ninja 1.13.2. Fetch the target packages through Ubuntu's signed snapshot and keep the archives for offline rebuilds. The configure script checksum-checks each archive against the lock before extracting it. [Target package checksums](cmake/toolchains/jammy-arm64.sha256) [Host tool package versions](../scripts/cpp-configure-linux-release)
 
 ```bash
-work=$(mktemp -d /tmp/watchdog-arm64.XXXXXXXX)
+# Reuse the work directory from the verifier build when completing a bundle.
+work=${work:-$(mktemp -d /tmp/watchdog-arm64.XXXXXXXX)}
 mkdir -p "$work/apt/lists/partial" "$work/apt/cache/archives/partial" "$work/debs"
 cat > "$work/apt/sources.list" <<'EOF'
 deb [arch=arm64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://snapshot.ubuntu.com/ubuntu/20261211T180000Z/ jammy-updates main universe
@@ -32,53 +48,49 @@ apt-get "${apt_options[@]}" update
     libssl-dev:arm64=3.0.2-0ubuntu1.31 libssl3:arm64=3.0.2-0ubuntu1.31 \
     zlib1g-dev:arm64=1:1.2.11.dfsg-2ubuntu9.2 zlib1g:arm64=1:1.2.11.dfsg-2ubuntu9.2
 )
-CARGO_HOME="$work/cargo" cargo fetch --locked --manifest-path native/Cargo.toml \
-  --target aarch64-unknown-linux-gnu
+scripts/cpp-configure-linux-release "$work/debs" "$work/release"
 ```
 
-## Build and validate offline
+The helper verifies all seven host-tool package versions and all eleven archive checksums before configuring the `linux-arm64-release` preset with tests disabled. The C++ link uses static libstdc++. Clang's Release diagnostic mapping permits Jammy libstdc++ 12's internal deprecated call in `bits/stl_tempbuf.h`. Project deprecation warnings still fail compilation. [Toolchain](cmake/toolchains/linux-arm64-release.cmake)
 
-Use a trusted C++ verifier built separately from the candidate. The verification below used the original Phase 5 Release verifier and an independent Rust verifier built from the pinned `native/Cargo.lock`. A separate native Debug build of `watchdog-native-ops` from trusted source can also verify the bundle.
+## Stage and verify
+
+After building the independent verifiers, run the shared stage, Rust readback, C++ readback and archive commands from Phase 6. They operate on a fresh temporary home and preserve the Unix modes in the archive. For an additional Linux inspection, use the host's ELF reader on the accepted `output` directory. [Exact verifier and packaging commands](PHASE6-RELEASE.md#package-and-read-back)
 
 ```bash
-export TMPDIR="$work"
-cpp_ops=/absolute/path/to/independently-built/watchdog-native-ops
-CARGO_HOME="$work/cargo" CARGO_TARGET_DIR="$work/rust-verifier" \
-  cargo build --offline --locked --jobs 2 --manifest-path native/Cargo.toml --bin watchdog-native-ops
-rust_ops="$work/rust-verifier/debug/watchdog-native-ops"
-
-scripts/cpp-configure-linux-release "$work/debs" "$work/release"
-stage=$(scripts/cpp-build-stage "$work/release/build" "$work/compiler-output")
-source_sha=$(cat "$stage/source-sha")
-output="$work/packages/$source_sha/linux-arm64"
-scripts/cpp-package create "$cpp_ops" linux-arm64 "$stage" "$output"
-scripts/cpp-package verify "$cpp_ops" linux-arm64 "$stage" "$output" > "$work/verified.json"
-python3 -B cpp/tests/apps/bundle_test.py "$cpp_ops" "$work" --release-stage "$stage" --rust-ops "$rust_ops"
-
-for binary in run-controller run-helper watchdog-native-ops watchdog-platform-canary; do
-  readelf -W -h -l -d -V "$output/$binary"
-  sha256sum "$output/$binary"
+for program in run-controller run-helper watchdog-native-ops watchdog-platform-canary; do
+  /usr/bin/aarch64-linux-gnu-readelf -W -h -l -d -V "$output/$program"
+  sha256sum "$output/$program"
 done
 ```
 
-The acceptance test creates a second bundle from the real compiler-output stage. It compares the sealed manifest and each ABI record with the independent Rust verifier. It changes one byte in a disposable copy of `run-helper` while retaining its byte count and mode. C++ `cpp-package verify` must exit 66 and Rust `verify` must exit 64. The pinned Release CTest also requires successful packaging of all four CMake outputs. Supplying the original Phase 5 executables to that strict test fails after the expected exit 66. [Packaging acceptance test](tests/apps/bundle_test.py)
+## Full Release CTest
 
-To run the full offline CTest suite, prepare its Rust workers from an exported source tree so the fixture builder keeps its products under the temporary work directory.
+Run these commands in Bash from the repository root after completing the bundle checks. Use the same `work` and populated `CARGO_HOME` as the verifier build. The exported fixture sources keep all Cargo outputs outside the checkout. The gateway parity test has its own pinned Rust reference.
 
 ```bash
 mkdir "$work/fixture-source"
 git archive HEAD -- native verification scripts/native-cycle \
   cpp/scripts/prepare_engine_fixtures.py cpp/tests/platform/degraded_engines_peer.rs \
   | tar -x -C "$work/fixture-source"
-CARGO_HOME="$work/cargo" CARGO_NET_OFFLINE=true python3 -B \
-  "$work/fixture-source/cpp/scripts/prepare_engine_fixtures.py" "$work/engine-fixtures"
-cmake -S cpp -B "$work/release/build" -DWATCHDOG_BUILD_TESTS=ON \
-  -DWATCHDOG_ENGINE_FIXTURES="$work/engine-fixtures"
+gateway_ref=992fd0456a2c7e9e1d64d0fd4df258eb52c0f8b1
+git init -q "$work/gateway-reference"
+git -C "$work/gateway-reference" fetch --depth=1 --no-tags \
+  https://github.com/0x4007/codex-remote-watchdog.git "$gateway_ref"
+git -C "$work/gateway-reference" checkout -q --detach FETCH_HEAD
+for reference in "$work/fixture-source" "$work/gateway-reference"; do
+  (cd "$reference" && cargo fetch --locked --manifest-path native/Cargo.toml --target aarch64-unknown-linux-gnu)
+done
+export CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=2
+python3 -B "$work/fixture-source/cpp/scripts/prepare_engine_fixtures.py" "$work/engine-fixtures"
+cmake -S cpp --preset linux-arm64-release -B "$work/release/build" \
+  -DWATCHDOG_ARM64_SYSROOT="$work/release/sysroot" -DWATCHDOG_BUILD_TESTS=ON \
+  -DWATCHDOG_ENGINE_FIXTURES="$work/engine-fixtures" -DWATCHDOG_GATEWAY_RUST_REFERENCE="$work/gateway-reference"
 cmake --build "$work/release/build" --parallel 2
 ctest --test-dir "$work/release/build" --parallel 2 --output-on-failure
 ```
 
-## Measured build
+## Historical 4d27782d build
 
 The four binaries at `4d27782dcd27e00726959f5cc38d2421999f16c7` matched byte for byte across two Release build directories. All are little-endian AArch64 ELF64 PIE executables with `/lib/ld-linux-aarch64.so.1` as `PT_INTERP`. The complete direct `DT_NEEDED` set is `libc.so.6`, `libgcc_s.so.1` and `libm.so.6`. RPATH and RUNPATH are absent. The GLIBC floor is 2.34 and the highest GCC symbol version is 4.5.0.
 
