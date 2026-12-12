@@ -15,7 +15,7 @@
         "helper_run_keeps_timeout_truncation_missing_and_valid_states_distinct",
         {
           "rust": "process_and_request_debug_do_not_emit_raw_secret_bytes",
-          "kind": "mapped",
+          "kind": "split",
           "targets": [
             {
               "file": "cpp/tests/io/process_test.cpp",
@@ -394,6 +394,7 @@
           "target": "cpp-oracle",
           "cmake": "cpp/parity/full/CMakeLists.txt",
           "runner": "cpp/parity/full/replay.py",
+          "entry": "run_adapter",
           "note": "The standalone verify command runs the ignored Rust test and the C++ peer on synthetic cycle sequences, then compares ordered calls, cycle summaries and persisted state."
         }
       ]
