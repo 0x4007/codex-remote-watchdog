@@ -13,6 +13,7 @@ CHECKOUT = "actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd"
 UPSTREAM = "0x4007/codex-remote-watchdog"
 CPP_REFERENCE = "9f6da9fd81455e139ae7938964821a09e52dc434"
 SAMPLER_TEST = "python3 -B cpp/tests/apps/release_measure_cycle_test.py"
+DRY_RUN = """scripts/cpp-measure-cycle --dry-run "$release_root" 2 <<'JSON'"""
 
 RUST_BUILD = ('CARGO_TARGET_DIR="$work/rust-verifier" cargo build --offline --locked --jobs 2 '
               '--manifest-path native/Cargo.toml --bin watchdog-native-ops')
@@ -68,8 +69,8 @@ def check_job(target, job):
     for script in scripts:
         subprocess.run(["bash", "-n"], input=script, text=True, check=True)
     lines = [line for script in scripts for line in shell_lines(script)]
-    assert sum(s.get("run") == SAMPLER_TEST for s in steps) == 1
-    assert not any("scripts/cpp-measure-cycle" in line or "/native-cycle" in line for line in lines)
+    assert [line for line in lines if "scripts/cpp-measure-cycle" in line] == [DRY_RUN]
+    assert not any("/native-cycle" in line for line in lines)
 
     build, = [s for s in steps if RUST_BUILD in shell_lines(s.get("run", ""))]
     assert build["working-directory"] == "cpp-verifier"
@@ -103,7 +104,7 @@ def check_job(target, job):
     assert [line for line in lines if "scripts/cpp-package " in line] == [CREATE, CPP_VERIFY]
     package_step, = [s for s in steps if STAGE in shell_lines(s.get("run", ""))]
     assert "working-directory" not in package_step
-    in_order(lines, CPP_BUILD, configure, SAMPLER_TEST, STAGE, 'source=$(cat "$stage/source-sha")',
+    in_order(lines, CPP_BUILD, configure, DRY_RUN, SAMPLER_TEST, STAGE, 'source=$(cat "$stage/source-sha")',
              'test "$source" = "$GITHUB_SHA"', 'releases="$work/home/.local/lib/codex-remote-watchdog/releases"',
              'output="$releases/$source/$target"', CREATE, RUST_VERIFY, CPP_VERIFY, COMPARE,
              'artifact="$work/artifact"', 'archive="watchdog-cpp-$source-$target.tar.gz"', ARCHIVE,

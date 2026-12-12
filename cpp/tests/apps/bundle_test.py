@@ -323,9 +323,12 @@ def check_native_header(path, target):
         assert count and count * 8 <= size <= info.st_size - 32, f"{path}: invalid Mach-O load commands"
 
 
-def check_stack_protection(artifact):
-    symbols = command("/usr/bin/env", "LC_ALL=C", "/usr/bin/aarch64-linux-gnu-readelf", "-Ws", artifact)
-    dynamic, symtab, static = symbols.partition("Symbol table '.symtab'")
+def check_linux_release_link(artifact):
+    report = command("/usr/bin/env", "LC_ALL=C", "/usr/bin/aarch64-linux-gnu-readelf", "-Wds", artifact)
+    # Both shared objects and PIE have ELF type ET_DYN. The fleet linker also
+    # marks each of these four executables with DF_1_PIE in its dynamic table.
+    assert re.search(r"\(FLAGS_1\)\s+Flags:[^\n]*\bPIE\b", report), artifact
+    dynamic, symtab, static = report.partition("Symbol table '.symtab'")
     assert symtab and "__stack_chk_guard" not in dynamic, artifact
     assert re.search(r"\bUND\s+__stack_chk_fail@GLIBC_", dynamic), artifact
     guard = re.search(r"\b([0-9a-f]+)\s+65536\s+OBJECT\s+(?:LOCAL\s+DEFAULT|GLOBAL\s+HIDDEN)"
@@ -349,7 +352,7 @@ def check_abi_policy(artifact, target, abi, macos_version):
         glibc_needs = [version(item) for item in abi["glibcVersions"]]
         assert glibc_needs and max(glibc_needs) == version(abi["maxGlibc"]), abi
         assert max(glibc_needs)[:2] <= (2, 36), abi
-        check_stack_protection(artifact)
+        check_linux_release_link(artifact)
     else:
         assert (abi["format"], abi["architecture"], abi["fileType"]) == ("macho", "arm64", "executable"), abi
         assert abi["macosPlatform"] == "macos" and version(abi["macosMinimumOs"]) <= macos_version, abi

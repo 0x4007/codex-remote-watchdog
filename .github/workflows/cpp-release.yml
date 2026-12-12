@@ -98,7 +98,12 @@ jobs:
         run: /usr/bin/python3 -B cpp/tests/apps/release_workflow_test.py
       - &test_sampler
         name: Test scope sampler with synthetic values
-        run: python3 -B cpp/tests/apps/release_measure_cycle_test.py
+        run: |
+          release_root="$RUNNER_TEMP/pi-fixture/.local/lib/codex-remote-watchdog/releases/$GITHUB_SHA/linux-arm64"
+          scripts/cpp-measure-cycle --dry-run "$release_root" 2 <<'JSON'
+          ["MemoryCurrent=1024\nMemoryPeak=4096\n","MemoryCurrent=3072\nMemoryPeak=8192\n"]
+          JSON
+          python3 -B cpp/tests/apps/release_measure_cycle_test.py
       - &release_bundle
         name: Build, verify and archive the release bundle
         run: |
