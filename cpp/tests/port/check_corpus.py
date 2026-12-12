@@ -262,6 +262,21 @@ def cpp_cases():
     return locations
 
 
+def adapter_assignment(entry, engine, variable):
+    selector = f"{entry.args.args[0].arg} == {engine!r}"
+    values = []
+    for arm in ast.walk(entry):
+        if not isinstance(arm, ast.If) or ast.unparse(arm.test) != selector:
+            continue
+        for stmt in arm.body:
+            if isinstance(stmt, ast.Assign) and any(isinstance(t, ast.Name) and t.id == variable
+                                                    for t in stmt.targets):
+                values.append(stmt.value)
+    if len(values) != 1:
+        raise ValueError(f"{entry.name}: expected one {variable} assignment for {engine}")
+    return values[0]
+
+
 def check_oracle(case):
     # This pair runs under the standalone replay driver, outside doctest.
     cpp, cmake, runner = (source_file(case[k]) for k in ("cpp", "cmake", "runner"))
@@ -276,20 +291,11 @@ def check_oracle(case):
     entries = [f for f in driver.body if isinstance(f, ast.FunctionDef) and f.name == case["entry"]]
     if len(entries) != 1:
         raise ValueError(f"{runner}: expected one oracle entry {case['entry']}")
-    has_binary = has_test = False
-    for node in ast.walk(entries[0]):
-        if not isinstance(node, ast.Assign) or len(node.targets) != 1:
-            continue
-        if not isinstance(node.targets[0], ast.Name):
-            continue
-        if node.targets[0].id == "binary" and isinstance(node.value, ast.BinOp):
-            leaf = node.value.right
-            if isinstance(leaf, ast.Constant) and isinstance(leaf.value, str):
-                has_binary |= Path(leaf.value).name == target
-        if node.targets[0].id == "args" and isinstance(node.value, ast.List):
-            args = ast.literal_eval(node.value)
-            has_test |= ("--exact", rust) in zip(args, args[1:])
-    if not has_binary or not has_test:
+    args = ast.literal_eval(adapter_assignment(entries[0], "rust", "args"))
+    binary = adapter_assignment(entries[0], "cpp", "binary")
+    has_binary = (isinstance(binary, ast.BinOp) and isinstance(binary.op, ast.Div)
+                  and isinstance(binary.right, ast.Constant) and Path(binary.right.value).name == target)
+    if not has_binary or ("--exact", rust) not in zip(args, args[1:]):
         raise ValueError(f"{runner}: missing oracle pairing for {rust} and {target}")
 
 

@@ -50,6 +50,7 @@
         "cpp/include/watchdog/controller/ports.hpp",
         "cpp/include/watchdog/state/state.hpp",
         "cpp/src/controller/ports.cpp",
+        "cpp/src/controller/services.cpp",
         "cpp/src/controller/engine.cpp"
       ]
     },
@@ -425,6 +426,7 @@
       "kind": "production",
       "cpp": [
         "cpp/src/broker/wire.cpp",
+        "cpp/src/core/helper_call.cpp",
         "cpp/src/ipc/frame_writer.hpp"
       ]
     },
