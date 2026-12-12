@@ -1,0 +1,187 @@
+name: C++ fleet release bundles
+
+"on":
+  push:
+    branches: [cpp-port, main]
+  pull_request:
+    branches: [cpp-port, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: candidate
+
+jobs:
+  linux-arm64:
+    runs-on: ubuntu-26.04-arm
+    env:
+      RELEASE_TARGET: linux-arm64
+    steps:
+      - &checkout_candidate
+        name: Checkout candidate source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          path: candidate
+          persist-credentials: false
+      - &checkout_rust
+        name: Checkout trusted Rust main
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: 0x4007/codex-remote-watchdog
+          ref: refs/heads/main
+          path: rust-main
+          persist-credentials: false
+      - &checkout_cpp_verifier
+        name: Checkout pinned C++ verifier source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: 0x4007/codex-remote-watchdog
+          ref: 9f6da9fd81455e139ae7938964821a09e52dc434
+          path: cpp-verifier
+          persist-credentials: false
+      - name: Require native Ubuntu 26.04 ARM64
+        run: |
+          . /etc/os-release
+          test "$ID" = ubuntu
+          test "$VERSION_ID" = 26.04
+          test "$(uname -m)" = aarch64
+      - &build_verifiers
+        name: Build independent Rust and C++ verifiers
+        working-directory: cpp-verifier
+        run: |
+          work="$RUNNER_TEMP/watchdog-release"
+          mkdir -m 0700 "$work"
+          (
+            cd "$GITHUB_WORKSPACE/rust-main" || exit
+            git log -1 --format='Rust verifier source %H'
+            cargo fetch --locked --manifest-path native/Cargo.toml
+            CARGO_TARGET_DIR="$work/rust-verifier" cargo build --offline --locked --jobs 2 \
+              --manifest-path native/Cargo.toml --bin watchdog-native-ops
+          )
+          git log -1 --format='C++ verifier source %H'
+          cmake -S cpp --preset "${RELEASE_TARGET}-debug" -B "$work/cpp-verifier" \
+            -DWATCHDOG_BUILD_TESTS=OFF -DOPENSSL_USE_STATIC_LIBS=TRUE
+          cmake --build "$work/cpp-verifier" --parallel 2 --target watchdog-native-ops
+      - name: Configure Linux fleet Release
+        run: |
+          work="$RUNNER_TEMP/watchdog-release"
+          mkdir -p "$work/apt/lists/partial" "$work/apt/cache/archives/partial" "$work/debs"
+          cat > "$work/apt/sources.list" <<'EOF'
+          deb [arch=arm64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://snapshot.ubuntu.com/ubuntu/20261211T180000Z/ jammy-updates main universe
+          EOF
+          apt_options=(
+            -o "Dir::Etc::sourcelist=$work/apt/sources.list" -o Dir::Etc::sourceparts=-
+            -o "Dir::State::lists=$work/apt/lists" -o "Dir::Cache=$work/apt/cache"
+            -o Acquire::Languages=none
+          )
+          packages=()
+          while read -r checksum archive; do
+            if [[ -z "$checksum" || "$checksum" == \#* ]]; then
+              continue
+            fi
+            package="${archive%%_*}"
+            version="${archive#*_}"
+            version="${version%_arm64.deb}"
+            packages+=("$package:arm64=${version//%3a/:}")
+          done < cpp/cmake/toolchains/jammy-arm64.sha256
+          apt-get "${apt_options[@]}" update
+          (
+            cd "$work/debs" || exit
+            apt-get "${apt_options[@]}" download -- "${packages[@]}"
+          )
+          scripts/cpp-configure-linux-release "$work/debs" "$work/release"
+      - name: Test release workflow contract
+        run: /usr/bin/python3 -B cpp/tests/apps/release_workflow_test.py
+      - &test_sampler
+        name: Test scope sampler with synthetic values
+        run: |
+          release_root="$RUNNER_TEMP/pi-fixture/.local/lib/codex-remote-watchdog/releases/$GITHUB_SHA/linux-arm64"
+          scripts/cpp-measure-cycle --dry-run "$release_root" 2 <<'JSON'
+          ["MemoryCurrent=1024\nMemoryPeak=4096\n","MemoryCurrent=3072\nMemoryPeak=8192\n"]
+          JSON
+          python3 -B cpp/tests/apps/release_measure_cycle_test.py
+      - &release_bundle
+        name: Build, verify and archive the release bundle
+        run: |
+          work="$RUNNER_TEMP/watchdog-release"
+          target="$RELEASE_TARGET"
+          rust_ops="$work/rust-verifier/debug/watchdog-native-ops"
+          cpp_ops="$work/cpp-verifier/watchdog-native-ops"
+
+          stage=$(scripts/cpp-build-stage "$work/release/build" "$work/compiler-output")
+          source=$(cat "$stage/source-sha")
+          test "$source" = "$(git rev-parse --verify HEAD)"
+          test "$source" = "$GITHUB_SHA"
+          releases="$work/home/.local/lib/codex-remote-watchdog/releases"
+          output="$releases/$source/$target"
+          scripts/cpp-package create --rust-ops "$rust_ops" "$cpp_ops" "$target" "$stage" "$output"
+          policy=$(python3 -B - "$output/.release.json" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as manifest:
+              print(json.load(manifest)["policySha256"])
+          PY
+          )
+          "$rust_ops" verify "$work/home" "$source" "$policy" "$target" > "$work/rust-manifest.json"
+          scripts/cpp-package verify "$cpp_ops" "$target" "$stage" "$output" > "$work/cpp-manifest.json"
+          cmp "$work/rust-manifest.json" "$work/cpp-manifest.json"
+
+          artifact="$work/artifact"
+          archive="watchdog-cpp-$source-$target.tar.gz"
+          mkdir "$artifact"
+          COPYFILE_DISABLE=1 tar -czf "$artifact/$archive" -C "$releases" "$source/$target"
+          unpacked="$work/unpacked/.local/lib/codex-remote-watchdog/releases"
+          mkdir -p "$unpacked"
+          tar -xzpf "$artifact/$archive" -C "$unpacked"
+          cmp "$output/.release.json" "$unpacked/$source/$target/.release.json"
+          python3 -B cpp/tests/apps/bundle_test.py "$cpp_ops" "$work" \
+            --release-stage "$stage" --rust-ops "$rust_ops" \
+            --release-target "$target" --release-output "$unpacked/$source/$target"
+          (
+            cd "$artifact" || exit
+            shasum -a 256 "$archive" > "$archive.sha256"
+            shasum -a 256 -c "$archive.sha256"
+          )
+      - &upload_bundle
+        name: Upload verified bundle and checksum
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: watchdog-cpp-${{ github.sha }}-${{ env.RELEASE_TARGET }}
+          path: ${{ runner.temp }}/watchdog-release/artifact/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  macos-arm64:
+    runs-on: macos-15
+    env:
+      RELEASE_TARGET: macos-arm64
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+      CC: /usr/bin/clang
+      CXX: /usr/bin/clang++
+      OPENSSL_ROOT_DIR: /opt/homebrew/opt/openssl@3
+    steps:
+      - *checkout_candidate
+      - *checkout_rust
+      - *checkout_cpp_verifier
+      - name: Require native Apple Clang and OpenSSL archives
+        run: |
+          test "$(uname -m)" = arm64
+          "$CC" --version | grep '^Apple clang version '
+          test -r "$OPENSSL_ROOT_DIR/lib/libssl.a"
+          test -r "$OPENSSL_ROOT_DIR/lib/libcrypto.a"
+      - *build_verifiers
+      - name: Configure macOS fleet Release
+        run: |
+          work="$RUNNER_TEMP/watchdog-release"
+          cmake -S cpp --preset macos-arm64-release -B "$work/release/build" \
+            -DWATCHDOG_BUILD_TESTS=OFF -DOPENSSL_USE_STATIC_LIBS=TRUE \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET"
+      - *test_sampler
+      - *release_bundle
+      - *upload_bundle

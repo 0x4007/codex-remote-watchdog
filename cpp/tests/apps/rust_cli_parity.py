@@ -75,11 +75,12 @@ def compare(cpp, rust, work):
         home = work / "synthetic-home"
         output = home / ".local/lib/codex-remote-watchdog/releases" / source / target
         verifier = cpp / "watchdog-native-ops"
-        package(verifier, "create", target, build, output)
-        staged = json.loads(package(verifier, "verify", target, build, output))
+        package(verifier, "create", target, build, output, rust_ops=rust / "watchdog-native-ops")
+        verified = package(verifier, "verify", target, build, output, raw=True)
+        staged = json.loads(verified)
         same("watchdog-native-ops", ["abi", output / "run-helper", target], 0)
         readback = same("watchdog-native-ops", ["verify", home, source, staged["policySha256"], target], 0)
-        assert json.loads(readback) == staged
+        assert readback == verified
     print("Four native CLIs compared. Both schema-2 fixture bundles verified by Rust and C++.")
 
 
