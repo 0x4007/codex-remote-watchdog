@@ -21,37 +21,22 @@ std::string_view gateway_unit(std::string_view state) {
 }
 
 bool gateway_down(const GatewayEvaluation& gateway) {
-    // Loopback-only, auth failures and unsafe or stale definitions are
-    // report-only for gateway service recovery, even with a health failure.
-    switch (gateway.status) {
-        case GatewayStatus::unavailable:
-        case GatewayStatus::job_unknown:
-            return true;
-        case GatewayStatus::ok:
-            return gateway.health && gateway.health != 200;
-        default:
-            return false;
-    }
+    return gateway.status == GatewayStatus::unavailable || gateway.status == GatewayStatus::job_unknown ||
+           (gateway.health && *gateway.health != 200);
 }
 
 std::optional<core::Verb> gateway_repair(
-    const Observation& observation, const state::HostState& host, std::string_view unit,
-    std::int64_t now, bool grace) {
+    const state::HostState& host, std::int64_t now, bool grace) {
     if (grace || host.gateway_unhealthy_cycles < 2) return std::nullopt;
 
-    const auto supports = [&](core::Verb verb) {
-        return observation.verbs &&
-            std::ranges::find(*observation.verbs, core::as_str(verb)) != observation.verbs->end();
-    };
-    if (unit == "inactive" && supports(core::Verb::gateway_ensure) &&
-        (!host.gateway_ensure_attempt_ms ||
-         elapsed_ms(now, *host.gateway_ensure_attempt_ms) >= GATEWAY_ENSURE_COOLDOWN_MS)) {
+    // An outage uses the last learned unit. The helper reads the fixed unit again before any effect.
+    if (host.gateway_unit_state == "active") {
+        const bool restart_due = !host.gateway_restart_attempt_ms ||
+            elapsed_ms(now, *host.gateway_restart_attempt_ms) >= GATEWAY_RESTART_COOLDOWN_MS;
+        if (host.gateway_unhealthy_cycles >= 3 && restart_due) return core::Verb::gateway_restart;
+    } else if (!host.gateway_ensure_attempt_ms ||
+               elapsed_ms(now, *host.gateway_ensure_attempt_ms) >= GATEWAY_ENSURE_COOLDOWN_MS) {
         return core::Verb::gateway_ensure;
-    }
-    if (unit == "active" && host.gateway_unhealthy_cycles >= 3 && supports(core::Verb::gateway_restart) &&
-        (!host.gateway_restart_attempt_ms ||
-         elapsed_ms(now, *host.gateway_restart_attempt_ms) >= GATEWAY_RESTART_COOLDOWN_MS)) {
-        return core::Verb::gateway_restart;
     }
     return std::nullopt;
 }
@@ -249,11 +234,7 @@ std::string_view report_gateway_outage(
 
         auto& host_state = watchdog.hosts.at(host);
         const auto& observation = found->second;
-        if (!observation.gateway) {
-            host_state.gateway_unhealthy_cycles = 0;
-            host_state.gateway_unit_state.reset();
-            continue;
-        }
+        if (!observation.gateway) continue;
         const auto& gateway = *observation.gateway;
         const auto name = std::string(core::as_str(host));
         const auto now = clock.wall_ms();
@@ -278,21 +259,20 @@ std::string_view report_gateway_outage(
             log.push(alert.with_result(maintenance_detail::delivery_text(delivery)));
             return delivery == state::NotificationResult::sent;
         };
+        // A helper that disclaims this host's gateway cannot attribute a health failure to it.
         if (gateway.status == GatewayStatus::not_applicable || gateway.applicable == false) {
+            const bool changed = host_state.gateway_outage_since_ms || host_state.gateway_outage_alerted ||
+                                 host_state.gateway_ensure_pending || host_state.gateway_unhealthy_cycles != 0;
             host_state.gateway_unhealthy_cycles = 0;
             host_state.gateway_outage_since_ms.reset();
             host_state.gateway_outage_alerted.reset();
             host_state.gateway_ensure_pending.reset();
             host_state.gateway_ensure_detail.reset();
             host_state.gateway_unit_state.reset();
+            if (changed) static_cast<void>(persist());
             continue;
         }
 
-        const auto unit = gateway_unit(gateway.unit_state.value_or(""));
-        if (unit == "unknown" || host_state.gateway_unit_state != unit) {
-            host_state.gateway_unhealthy_cycles = 0;
-        }
-        host_state.gateway_unit_state = unit;
         if (gateway.status == GatewayStatus::ok && gateway.health.value_or(200) == 200) {
             if (host_state.gateway_ensure_pending && gateway.health != 200) {
                 log.push(CycleEvent("gateway-ensure-alert").with_host(name).with_result("health-unknown")
@@ -303,8 +283,10 @@ std::string_view report_gateway_outage(
             auto pending_detail = std::exchange(host_state.gateway_ensure_detail, std::nullopt);
             const bool had_outage = host_state.gateway_outage_since_ms || host_state.gateway_outage_alerted;
             host_state.gateway_unhealthy_cycles = 0;
+            host_state.gateway_unit_state = "active";
             host_state.gateway_outage_since_ms.reset();
             host_state.gateway_outage_alerted.reset();
+            watchdog.updated_ms = now;
             if (had_outage || pending) {
                 const bool persisted = persist();
                 if (had_outage) {
@@ -320,6 +302,8 @@ std::string_view report_gateway_outage(
                     "gateway-ensure reported " + bounded_detail(*pending) + ": " + alert_detail(pending_detail) +
                     ". The gateway is now healthy, so it recovered before verification.");
             } else {
+                const auto unit = gateway_unit(gateway.unit_state.value_or(""));
+                host_state.gateway_unit_state = unit;
                 std::string_view status = "state-unknown";
                 if (unit == "active") status = "running";
                 if (unit == "inactive") status = "inactive";
@@ -329,18 +313,21 @@ std::string_view report_gateway_outage(
             continue;
         }
 
-        if (gateway.status == GatewayStatus::unknown) {
-            host_state.gateway_unhealthy_cycles = 0;
-            host_state.gateway_unit_state = "unknown";
+        const bool down = gateway_down(gateway);
+        if (!down && gateway.status == GatewayStatus::unknown) {
+            if (host_state.gateway_unhealthy_cycles != 0) {
+                host_state.gateway_unhealthy_cycles = 0;
+                static_cast<void>(persist());
+            }
             if (result == "ok") result = "unknown";
             continue;
         }
         result = "degraded";
-        if (gateway.status == GatewayStatus::auth_mismatch) {
+        if (!down && gateway.status == GatewayStatus::auth_mismatch) {
             host_state.gateway_unhealthy_cycles = 0;
-            if (gateway.health == 200 && host_state.gateway_ensure_pending) {
-                auto pending = std::exchange(host_state.gateway_ensure_pending, std::nullopt);
-                auto pending_detail = std::exchange(host_state.gateway_ensure_detail, std::nullopt);
+            auto pending = std::exchange(host_state.gateway_ensure_pending, std::nullopt);
+            auto pending_detail = std::exchange(host_state.gateway_ensure_detail, std::nullopt);
+            if (pending) {
                 if (pending == "started") {
                     repair_alert("ensure", "started", "The " + name +
                         " gateway was down; gateway-ensure started it. The listener answers, "
@@ -350,8 +337,8 @@ std::string_view report_gateway_outage(
                         "gateway-ensure reported " + bounded_detail(*pending) + ": " + alert_detail(pending_detail) +
                         ". The listener answers, but gateway authorization still needs attention.");
                 }
-                static_cast<void>(persist());
             }
+            static_cast<void>(persist());
             continue;
         }
 
@@ -360,9 +347,7 @@ std::string_view report_gateway_outage(
             host_state.gateway_outage_since_ms = now;
             host_state.gateway_outage_alerted = false;
         }
-        const bool down = gateway_down(gateway);
-        if (down && unit != "unknown") increment(host_state.gateway_unhealthy_cycles);
-        else host_state.gateway_unhealthy_cycles = 0;
+        if (down) increment(host_state.gateway_unhealthy_cycles);
         const bool grace = elapsed_ms(now, *host_state.gateway_outage_since_ms) <
                            static_cast<std::int64_t>(core::due_ms(host));
         const bool persisted = persist();
@@ -373,7 +358,7 @@ std::string_view report_gateway_outage(
                 .with_detail("one-cycle deployment grace recorded before alerting or repair"));
         }
 
-        if (down && host_state.gateway_ensure_pending) {
+        if (host_state.gateway_ensure_pending) {
             const bool delivered = host_state.gateway_ensure_pending == "started"
                 ? repair_alert("ensure", "still down", "The " + name +
                     " gateway was down; gateway-ensure started it but the next cycle still reports "
@@ -389,7 +374,7 @@ std::string_view report_gateway_outage(
             continue;
         }
 
-        const auto verb = down ? gateway_repair(observation, host_state, unit, now, grace) : std::nullopt;
+        const auto verb = down ? gateway_repair(host_state, now, grace) : std::nullopt;
         if (verb) {
             const bool ensure = *verb == core::Verb::gateway_ensure;
             auto& reservation = ensure ? host_state.gateway_ensure_attempt_ms : host_state.gateway_restart_attempt_ms;

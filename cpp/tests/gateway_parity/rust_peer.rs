@@ -59,6 +59,14 @@ fn reservation(host: &HostState) -> Value {
     })
 }
 
+fn notification_receipts(store: &FileStateStore) -> Result<Value, Box<dyn Error>> {
+    match fs::read(store.paths.root.join("notification-cooldowns.json")) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Value::Null),
+        Err(error) => Err(error.into()),
+    }
+}
+
 fn project_gateway(evaluation: &Value) -> Value {
     json!({
         "status": evaluation["status"],
@@ -76,6 +84,7 @@ fn decisions(summary: &CycleSummary) -> Vec<Value> {
             event.action.starts_with("gateway-ensure")
                 || event.action.starts_with("gateway-restart")
                 || event.action.starts_with("gateway-outage")
+                || event.action == "helper-capability"
         })
         .map(|event| serde_json::to_value(event).unwrap())
         .collect()
@@ -89,6 +98,7 @@ struct FakeTransport<'a> {
     clock: &'a FixtureClock,
     alerts: Vec<Value>,
     effects: Vec<String>,
+    operations: Vec<Value>,
     observation: Value,
     host: &'static str,
     queue_name: String,
@@ -122,7 +132,7 @@ impl RuntimePort for FakeTransport<'_> {
         target: ExecutionTarget,
         invocation: HelperInvocation,
         stdin: Option<Vec<u8>>,
-        _deadline: Duration,
+        deadline: Duration,
     ) -> Result<HelperRun, RuntimeError> {
         assert!(stdin.is_none(), "unexpected helper stdin");
         let host = match target {
@@ -134,16 +144,20 @@ impl RuntimePort for FakeTransport<'_> {
             }
             ExecutionTarget::LocalPi => panic!("unexpected local invocation"),
         };
+        let name = host.as_str();
+        let older_helper = self.cycle["olderHelper"].as_str() == Some(name);
         let scope = HelperScope::fixture(
             target,
             self.home,
             invocation.clone(),
             verb_needs(invocation.verb()).iter().copied(),
         );
-        let name = host.as_str();
         if invocation == HelperInvocation::Cycle {
             let mut envelope = self.cycle["cycleEnvelope"].clone();
             envelope["host"] = json!(name);
+            if older_helper {
+                envelope["verbs"] = self.cycle["olderHelperVerbs"].clone();
+            }
             let mut gateway = self.cycle["gateway"][name].clone();
             if host == HostId::Vps && !self.cycle["vpsObservation"].is_null() {
                 self.arm(name, "vpsObservation".to_owned());
@@ -175,6 +189,18 @@ impl RuntimePort for FakeTransport<'_> {
             Some(self.clock.0),
             "helper ran before the durable reservation"
         );
+        // At 26daf19a, run-helper returned 64 with empty output on an unknown verb.
+        let exit_code = if older_helper { 64 } else { 0 };
+        self.operations.push(json!({
+            "host": name,
+            "helper": invocation.verb().as_str(),
+            "deadlineMs": deadline.as_millis(),
+            "exitCode": exit_code,
+        }));
+        if older_helper {
+            return Ok(HelperRun::from_process(output(exit_code, Vec::new())));
+        }
+
         self.arm(name, format!("{name}Fixed"));
         let request = HelperRequest::new(invocation, None).unwrap();
         let envelope = Box::pin(run_scope(&scope, request, self, self.clock))
@@ -188,10 +214,22 @@ impl RuntimePort for FakeTransport<'_> {
         let status = match request {
             NetworkRequest::GatewayRead {
                 kind: GatewayReadKind::AuthStatus,
-            } if self.queue_name == "vpsObservation" => 401,
+            } if self.queue_name == "vpsObservation" => {
+                self.operations
+                    .push(json!({"host": self.host, "gatewayRead": "auth-status"}));
+                401
+            }
             NetworkRequest::GatewayRead {
                 kind: GatewayReadKind::Health,
-            } if self.queue_name == "vpsObservation" => 200,
+            } if self.queue_name == "vpsObservation" => {
+                self.operations
+                    .push(json!({"host": self.host, "gatewayRead": "health"}));
+                self.cycle["gateway"][self.host]["health"]
+                    .as_u64()
+                    .unwrap()
+                    .try_into()
+                    .unwrap()
+            }
             NetworkRequest::Notify { request } => {
                 self.alerts.push(serde_json::to_value(request).unwrap());
                 200
@@ -231,6 +269,8 @@ impl RuntimePort for FakeTransport<'_> {
         let operation = &self.cycle[&self.queue_name][self.next];
         self.next += 1;
         assert_eq!(operation[0], label, "typed fixed operation out of order");
+        self.operations
+            .push(json!({"host": self.host, "fixed": label}));
         if matches!(label, "start" | "restart") {
             self.effects.push(format!("{}:{label}", self.host));
         }
@@ -282,6 +322,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             clock: &clock,
             alerts: Vec::new(),
             effects: Vec::new(),
+            operations: Vec::new(),
             observation: Value::Null,
             host: "",
             queue_name: String::new(),
@@ -298,8 +339,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
             "name": cycle["name"],
             "decisions": decisions(&summary),
             "effects": transport.effects,
+            "operations": transport.operations,
+            "overall": summary.overall_status,
             "alerts": transport.alerts,
             "suppressed": summary.notifications_suppressed,
+            "receipts": notification_receipts(&store)?,
             "vpsObservation": transport.observation,
             "vps": reservation(&persisted.hosts.vps),
             "mac": reservation(&persisted.hosts.mac),
